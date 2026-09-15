@@ -200,6 +200,32 @@ Every UI build uses `references/ui-io-contract.md`. Before component choices are
 
 For UI work, Phase 2 plans must include a `## UI Input/Output Contract` section. Phase 3 UI implementer prompts must carry that contract, and Phase 4 validation must check that changed UI surfaces still match it. This applies to forms, tables, charts, voice/audio, file workflows, generated AI output, and streaming responses.
 
+## UI Design-Divergence Gate
+
+For every UI request, run the deterministic classifier before Phase 2 locks a
+design direction:
+
+```bash
+python3 scripts/ui_design_divergence.py \
+  --goal "<current user request>" \
+  --feedback-cycles <unresolved feedback cycles on this surface>
+```
+
+When `required: true`, pause production implementation regardless of the
+percentage of the screen changing. Freeze the current rendered artifact, create
+one structural wireframe, then create the requested number of materially
+different responsive mockups (three by default). The options must differ in
+layout, hierarchy, or interaction model; palette-only variations do not count.
+Render desktop and mobile evidence, compare tradeoffs, recommend one direction,
+and wait for the user's selection before implementing production UI. A focused
+persona or expert review may inform the comparison, but label synthetic findings
+as hypotheses rather than user validation.
+
+Pass an explicit user-requested option count through `--option-count`. Direct,
+fully specified changes such as moving one control do not trigger this gate.
+Detailed routing and evidence requirements live in
+`phases/ui-validation.md`.
+
 ## Modular Systems Pack
 
 Every non-trivial build uses `references/modular-systems-pack.md`. Build-loop should default to modular, scalable, MECE structure with pyramid-structured plans and reports: high cohesion, loose coupling, stable interfaces, one clear file owner per changed file, and no unowned responsibilities.
