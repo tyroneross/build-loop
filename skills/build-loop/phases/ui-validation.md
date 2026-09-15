@@ -19,7 +19,7 @@ Phase 1 ASSESS sets `uiTarget` to one of `web`, `mobile`, or `null` based on pro
 When `uiTarget != null`, the UI gates wire in automatically:
 
 1. **Phase 1 (Assess)** — mockup pre-flight scan + required UI scoring criteria
-2. **Phase 2 (Plan)** — UI input/output contract section from `references/ui-io-contract.md`, then mockup-gallery hook for major UI work (new page or ≥40% redesign): draft B&W mockups via `mockup-gallery:mockup-session-new` before any UI is written. The exception to build-loop's "actions/functions only, no plugin UI" policy — mockup drafting is itself the action.
+2. **Phase 2 (Plan)** — UI input/output contract section from `references/ui-io-contract.md`, then run `scripts/ui_design_divergence.py`. Use the mockup-gallery hook before UI is written when the work is major (new page or ≥40% redesign) or the classifier returns `required: true`. The exception to build-loop's "actions/functions only, no plugin UI" policy — mockup drafting is itself the action.
 3. **Phase 3 (Execute)** — verbatim subagent-prompt template injection on every UI dispatch, including the plan's UI input/output contract
 4. **Phase 4 sub-step B (Validate)** — IBR primary when installed for renderable UI design updates/comparisons/audits, with `ui-validator` in parallel; then design-rule scanner, contract coverage, and code graders
 5. **Phase 4 sub-step D (Fact-Check)** — Gate 5 design-rule scanner across full project; Gate 5a UI input/output contract scan; Gate 7 UX triage scanner (interactability, performance, data-accuracy, usability) writing queue entries to `.build-loop/ux-queue/`
@@ -103,6 +103,34 @@ Common failures:
 - A rich text or Markdown field is planned as a plain textarea without storage/rendering/sanitization rules.
 - A domain operation such as approve, publish, refund, or reorder is collapsed into generic "update" language.
 - Delete/update actions lack permission behavior for hidden, disabled, or 403 states.
+
+## Phase 2 (Plan) — Design divergence before convergence
+
+Run the classifier for every UI request:
+
+```bash
+python3 scripts/ui_design_divergence.py \
+  --goal "<current user request>" \
+  --feedback-cycles <unresolved feedback cycles on this surface>
+```
+
+The gate returns `required: true` for explicit option exploration, strong
+dissatisfaction, or at least two unresolved feedback cycles. When required:
+
+1. Freeze the current rendered artifact so reviewers evaluate the same baseline.
+2. Draft one low-fidelity structural wireframe before applying visual polish.
+3. Create three materially different mockups by default, or the user's requested
+   count. Change layout, hierarchy, or interaction model in each direction;
+   color-only variants fail the gate.
+4. Render every option at desktop and mobile widths. Source-only HTML, JSX, or
+   SwiftUI is incomplete evidence.
+5. Compare the options by user task, information hierarchy, interaction cost,
+   responsive behavior, accessibility, and implementation risk. Recommend one.
+6. Keep persona or expert feedback explicitly labeled as synthetic hypotheses.
+7. Hold production implementation until the user selects a direction.
+
+This gate applies regardless of change percentage. It supplements the existing
+major-redesign gate and does not fire for a direct, fully specified adjustment.
 
 ## Phase 3 (Execute) — Subagent prompt template
 
