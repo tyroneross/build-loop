@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "acf7919d6df2ad5ace635ebc0c309406ff27cea76c6f89b2a754675f1a4712fa"
+    "content_sha256": "ec0cf7fe97fec7d61b75f379ed78e03e043898b52930b51da399e23e0e5c96c3"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1896,6 +1896,7 @@
       "scripts/scan_corrections/detect.py": "Tier-1 deterministic correction + lesson detector.",
       "scripts/scan_findings/__init__.py": "scan_findings — deterministic Stop-hook sweep that auto-captures",
       "scripts/scan_findings/__main__.py": "CLI + Stop-hook entry for the deterministic findings sweep.",
+      "scripts/scan_findings/cleanup.py": "One-time cleanup for auto-finding-sweep backlog noise.",
       "scripts/scan_findings/detect.py": "Tier-1 deterministic findings detector.",
       "scripts/scan_transcript_for_decisions.py": "End-of-session sweep for tier-3 (inferred / assumed) decisions.",
       "scripts/schema_consistency_lint.py": "schema_consistency_lint.py — one schema per artifact, one name per module.",
