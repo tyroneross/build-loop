@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "fd935c7bf7f912c523b631542db1bc1f70319a3dee4018ed4363ac30f9e5a58f"
+    "content_sha256": "a01377a618642a66718d98ba6cda9e384833d118852fbee6d1cbfc5805233a2f"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1938,6 +1938,7 @@
       "scripts/task_surface.py": "Derived active task surface for build-loop.\"\"\"",
       "scripts/temporal_membership.py": "temporal_membership.py — gate attaching an external record to a run by time + host overlap.",
       "scripts/token_efficiency_benchmark.py": "Compare exact-repeat Build Loop runs using measured tokens and quality outcomes.\"\"\"",
+      "scripts/tool_state_paths.py": "tool_state_paths.py — attribute `.build-loop/`/`.rally/` to the session",
       "scripts/tool_trace.py": "OTel-shaped, redacted tool-call traces for supervision and learning.",
       "scripts/transcript-pattern-miner.py": "transcript-pattern-miner.py — thin shim; implementation lives in transcript_pattern_miner/.",
       "scripts/transcript_adapter.py": "transcript_adapter.py — one transcript shape for every host.",
@@ -1998,6 +1999,7 @@
     },
     "hooks_by_event": {
       "SessionStart": [
+        "session-start-tool-state.sh",
         "session-start-architecture.sh",
         "session-start-retrieval.sh",
         "session-start-rally-point.sh",
