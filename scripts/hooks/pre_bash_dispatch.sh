@@ -68,8 +68,8 @@ fi
 # Extract command + cwd ONCE (was: 2 python spawns per sub-hook).
 #
 # f3: the COMMAND can be multi-line (`git add -A\ngit commit\ngit push`), so it
-# cannot be a fixed line-N field. Print the single-line CWD FIRST, then the
-# command as everything after it — CMD = lines 2..$ captures the whole command
+# cannot be a fixed line-N field. Print the single-line CWD FIRST, then the host family, then the
+# command as everything after it — CMD = lines 3..$ captures the whole command
 # regardless of embedded newlines. (The old order — command then cwd on line 2
 # — put line 2 of a multi-line command into CWD and dropped every push/commit
 # past line 1, so NO gate ran.) Embedded newlines are then normalized to `;` so
@@ -83,15 +83,18 @@ import sys, json
 try:
     d = json.load(sys.stdin)
     print(d.get("cwd", ""))
+    print("codex" if isinstance(d.get("turn_id"), str) else "claude")
     cmd = d.get("tool_input", {}).get("command", "")
     print(cmd.replace("\r", "\n").replace("\n", ";"))
 except Exception:
     print("")
+    print("claude")
     print("")
 PY
 _PARSED=$(printf '%s' "$INPUT" | python3 -c "$_EXTRACT" 2>/dev/null) || _PARSED=$'\n'
 CWD=$(printf '%s' "$_PARSED" | sed -n '1p')
-CMD=$(printf '%s' "$_PARSED" | sed -n '2,$p')
+HOOK_HOST=$(printf '%s' "$_PARSED" | sed -n '2p')
+CMD=$(printf '%s' "$_PARSED" | sed -n '3,$p')
 
 # No command — pass through silently.
 if [ -z "$CMD" ]; then
@@ -883,8 +886,8 @@ fi
 
 # Merge by precedence: deny > ask > allow. First matching decision wins.
 # Pass the envelopes via argv to a tiny python merge (no shell JSON parsing).
-python3 - "${ENVELOPES[@]}" <<'PY'
-import sys, json
+_BL_HOOK_HOST="$HOOK_HOST" python3 - "${ENVELOPES[@]}" <<'PY'
+import sys, json, os
 
 PRECEDENCE = {"deny": 3, "ask": 2, "allow": 1}
 best = None
@@ -903,6 +906,29 @@ for raw in sys.argv[1:]:
         best_rank = rank
         best = d
 
+# Codex shares Claude's Bash alias, but its documented turn_id extension
+# identifies the actual host. Do not infer the host from Rally actor IDs or
+# inherited process environment (a Claude child can inherit CODEX_*).
+# https://learn.chatgpt.com/docs/hooks#pretooluse
+if best and os.environ.get("_BL_HOOK_HOST") == "codex":
+    hso = best["hookSpecificOutput"]
+    decision = hso.get("permissionDecision")
+    if decision == "allow" and "updatedInput" not in hso:
+        # A no-op allow is invalid in Codex. Preserve advisory context and
+        # leave native permissions in force; only an actual rewrite uses allow.
+        hso.pop("permissionDecision")
+        reason = hso.pop("permissionDecisionReason", "")
+        if reason:
+            existing = hso.get("additionalContext", "")
+            hso["additionalContext"] = "\n".join(filter(None, [existing, reason]))
+    elif decision == "ask":
+        # Codex does not support ask and would otherwise execute the command
+        # after reporting a hook error. Keep the confirmation gate closed.
+        hso["permissionDecision"] = "deny"
+        reason = hso.get("permissionDecisionReason", "")
+        hso["permissionDecisionReason"] = (
+            "Approval required before retrying this command. " + reason
+        )
 print(json.dumps(best) if best else "{}")
 PY
 

@@ -86,6 +86,8 @@ def run_dispatch(
     minimal_env: bool = False,
     plugin_root: Path | None = None,
     event_cwd: Path | None = None,
+    turn_id: str | None = None,
+    event_fields: dict | None = None,
 ) -> subprocess.CompletedProcess:
     """Drive the dispatcher exactly as Claude Code would: PreToolUse event JSON
     on stdin, process cwd == the repo (the commit auditor reads the repo via
@@ -96,9 +98,11 @@ def run_dispatch(
     command acts on. Both the process cwd and the event cwd move together, since
     that is how the real harness behaves."""
     session_cwd = event_cwd or repo
-    event = json.dumps(
-        {"tool_input": {"command": command}, "cwd": str(session_cwd)}
-    )
+    payload = {"tool_input": {"command": command}, "cwd": str(session_cwd)}
+    if turn_id is not None:
+        payload["turn_id"] = turn_id
+    payload.update(event_fields or {})
+    event = json.dumps(payload)
     if minimal_env:
         env = {"PATH": path_env or "/usr/bin:/bin"}
     else:
@@ -115,6 +119,63 @@ def run_dispatch(
         env=env,
         check=False,
     )
+
+
+class CodexEnvelopeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = make_buildloop_repo(Path(self._tmp.name))
+
+    def test_codex_safe_command_preserves_context_without_bare_allow(self):
+        result = run_dispatch(self.repo, "pwd", turn_id="codex-turn")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(output["hookEventName"], "PreToolUse")
+        self.assertNotIn("permissionDecision", output)
+        self.assertIn("read-only", output["additionalContext"])
+
+    def test_claude_safe_command_keeps_its_native_allow(self):
+        result = run_dispatch(self.repo, "pwd")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "allow")
+
+    def test_codex_confirmation_cannot_fail_open_as_unsupported_ask(self):
+        result = run_dispatch(self.repo, "npm publish", turn_id="codex-turn")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(output["permissionDecision"], "deny")
+        self.assertIn("Approval required", output["permissionDecisionReason"])
+
+    def test_large_codex_event_does_not_become_an_environment_argument(self):
+        result = run_dispatch(self.repo, "pwd", turn_id="codex-turn",
+                              event_fields={"tool_response": "x" * 300_000})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("permissionDecision", json.loads(result.stdout)["hookSpecificOutput"])
+
+    def test_non_string_turn_id_does_not_change_claude_envelope(self):
+        for value in (None, 42, {}, []):
+            with self.subTest(value=value):
+                result = run_dispatch(self.repo, "pwd", event_fields={"turn_id": value})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "allow")
+
+    def test_codex_valid_allow_rewrite_is_preserved(self):
+        plugin = Path(self._tmp.name) / "plugin"
+        hook = plugin / "scripts/hooks/pre_bash_autonomy.sh"
+        hook.parent.mkdir(parents=True)
+        expected = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                    "permissionDecision": "allow", "updatedInput": {"command": "pwd -P"}}}
+        hook.write_text("#!/bin/sh\ncat <<'JSON'\n" + json.dumps(expected) + "\nJSON\n")
+        hook.chmod(0o755)
+        result = run_dispatch(self.repo, "pwd", turn_id="codex-turn", plugin_root=plugin)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), expected)
+
+    def test_codex_hard_deny_remains_a_deny(self):
+        result = run_dispatch(self.repo, "rm -rf /", turn_id="codex-turn")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
 
 
 class DispatchRoutingTests(unittest.TestCase):
