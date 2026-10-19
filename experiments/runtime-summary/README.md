@@ -2,9 +2,11 @@
 
 Test whether a release Rust implementation can reduce the complete process cost of the corrected Python telemetry summary without changing its declared behavior. This branch is an experiment and adds no production runtime or dependency.
 
-On October 19, 2026, 30 alternating pairs over 218 actual spans (408,427 bytes) matched the output oracle. Median process wall time, including `/usr/bin/time -l`, was 59.35 ms for Python and 8.77 ms for Rust. Median RSS was 22.20 MiB and 4.66 MiB. The already-running Python call took 2.25 ms. Current retrospective and supervisor callers import the Python function. Replacing that inline call with this Rust subprocess would add latency on this fixture. A full native runtime or binding remains eligible for a later comparison.
+On October 19, 2026, 30 alternating pairs over 218 actual spans (408,427 bytes) matched the output oracle. Median process wall time, including `/usr/bin/time -l`, was 81.18 ms for Python and 10.49 ms for Rust. Median RSS was 22.23 MiB and 4.73 MiB. The already-running Python call took 2.38 ms. Current retrospective and supervisor callers import the Python function. Replacing that inline call with this Rust subprocess would add latency on this fixture. A full native runtime or binding remains eligible for a later comparison.
 
-The private measurement receipt binds source content, Python module, Rust source, lockfile and binary hashes, plus compiler/platform versions. OS caches were warm. This is one component and workload, with no transport/store integration or whole-loop performance conclusion. Repeat after material changes; these figures do not select a runtime.
+The corrected production source baseline is `ddafda6867a50c65ea2ba329ee1fd6100fcb7b7a`, merged into experiment head `5d32ebb1b4f3529eec536c86a15d5c783a89b99b` before measurement. All five oracle tests passed again. The Python module hash in the receipt guards this baseline; rerun after changes rather than carrying these timings forward.
+
+The private measurement receipt binds source content, Python module, Rust source, lockfile and binary hashes, plus compiler/platform versions. OS caches were warm. This run used Python 3.14.5 and rustc 1.99.1 on macOS arm64; other workstation load was uncontrolled. Process medians changed from the prior 59.35/8.77 ms run, so these observations do not establish a stable gain across runs. This is one component and workload, with no transport/store integration or whole-loop performance conclusion. Repeat after material changes; these figures do not select a runtime.
 
 Reproduce locally:
 
