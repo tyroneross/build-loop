@@ -224,6 +224,44 @@ class RegisteredClaudeCacheTests(unittest.TestCase):
                 selected, _ = check_cache_sync.default_cache(home / "source", "claude", "build-loop", "1.0.0", None)
             self.assertEqual(selected, active.resolve())
 
+    def test_canonical_local_symlink_to_source_is_accepted_while_foreign_symlink_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            source = home / "dev/build-loop"
+            other = home / "dev/other-repo"
+            source.mkdir(parents=True)
+            other.mkdir(parents=True)
+            slot_dir = home / ".claude/plugins/cache/canonical-local/build-loop"
+            slot_dir.mkdir(parents=True)
+            link = slot_dir / "1.0.0"
+            link.symlink_to(source)
+            write(home / ".claude/plugins/installed_plugins.json", json.dumps({"plugins": {
+                "build-loop@canonical-local": [{"scope": "user", "version": "1.0.0", "installPath": str(link)}],
+            }}))
+            with patch.object(check_cache_sync.Path, "home", return_value=home):
+                selected, _ = check_cache_sync.default_cache(
+                    source, "claude", "build-loop", "1.0.0", None, allow_source_symlink=True
+                )
+                self.assertEqual(selected, link)
+                with self.assertRaisesRegex(ValueError, "invalid"):
+                    check_cache_sync.default_cache(source, "claude", "build-loop", "1.0.0", None)
+                with self.assertRaisesRegex(ValueError, "invalid"):
+                    check_cache_sync.default_cache(
+                        other, "claude", "build-loop", "1.0.0", None, allow_source_symlink=True
+                    )
+
+    def test_sync_plugin_cache_refuses_writing_into_source_subdirectory(self) -> None:
+        import sync_plugin_cache as sync
+
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "repo"
+            write_dual_host_source(src)
+            sub_cache = src / "nested-cache"
+            with self.assertRaisesRegex(sync.SyncError, "refusing to sync into source path"):
+                sync.sync_full_tree(src, sub_cache, dry_run=False)
+            with self.assertRaisesRegex(sync.SyncError, "refusing to sync into source path"):
+                sync.sync_targeted_files(src, sub_cache, ["README.md"], dry_run=False)
+
 
 class CoordinationCacheParityTests(unittest.TestCase):
     def setUp(self) -> None:

@@ -102,7 +102,15 @@ MIRRORED = (
     "scripts/tool_state_paths.py",
     "scripts/codex_hook_trust_check.py",
     "scripts/hooks/pre_bash_dispatch.sh",
+    "scripts/hooks/pre_bash_fastpath.py",
     "scripts/hooks/stop_finalize.sh",
+    "scripts/credential_policy.py",
+    "scripts/autonomy_gate.py",
+    "scripts/hooks/worktree_removal_guard.py",
+    "scripts/review_trigger.py",
+    "scripts/bounded_closeout.py",
+    "scripts/owed_verification.py",
+    "scripts/run_close_lint.py",
 )
 # Every path whose change changes the digest.
 WATCHED = ("Cargo.toml", "Cargo.lock", "crates/") + MIRRORED

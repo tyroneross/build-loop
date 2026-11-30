@@ -25,6 +25,7 @@ dependencies = [
  "bl-contract",
  "bl-gate",
  "bl-route",
+ "bl-workflow",
  "chrono",
  "regex",
  "serde",
@@ -59,6 +60,17 @@ name = "bl-route"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "bl-workflow"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

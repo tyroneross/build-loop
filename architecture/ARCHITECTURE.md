@@ -16,7 +16,7 @@ Format spec + drift gate: `architecture/README.md`.
 
 <!-- ARCH_COMPONENTS_START -->
 <!-- run: python3 scripts/architecture_diagram/generate.py -->
-**29 agents · 58 skills · 497 scripts · 9 hooks** (auto-discovered a6c6a2a5)
+**29 agents · 58 skills · 498 scripts · 9 hooks** (auto-discovered bcc8246c)
 
 <details><summary>agents</summary>
 
@@ -169,6 +169,7 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/backlog/triage.py`
 - `scripts/blm.py`
 - `scripts/blm_api.py`
+- `scripts/bounded_closeout.py`
 - `scripts/branch_closeout_gate.py`
 - `scripts/branch_head_drift.py`
 - `scripts/bridge_lesson_to_harness.py`

@@ -85,16 +85,33 @@ class ReviewTriggerTests(unittest.TestCase):
         self.assertIn("new_dependency", payload["reasons"])
 
     def test_cli_accepts_planned_line_delta(self) -> None:
-        result = subprocess.run(
-            [sys.executable, str(SCRIPT), "--lines-changed", "30", "--json"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
+        with tempfile.TemporaryDirectory() as td:
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--lines-changed", "30", "--json"],
+                capture_output=True,
+                text=True,
+                cwd=td,
+                timeout=30,
+            )
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
         self.assertEqual(payload["execution_profile"], "standard")
         self.assertIn("loc_delta", payload["reasons"])
+
+    def test_cli_survives_corrupt_default_state_json(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bl = Path(td) / ".build-loop"
+            bl.mkdir()
+            (bl / "state.json").write_text("{broken\n}{extra")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--lines-changed", "30", "--json"],
+                capture_output=True,
+                text=True,
+                cwd=td,
+                timeout=30,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["execution_profile"], "standard")
 
 
 
@@ -155,6 +172,96 @@ class SignalPrecedenceTests(unittest.TestCase):
                                    '--lines-changed', '250', '--json'], text=True, capture_output=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn('large_diff', json.loads(proc.stdout)['reasons'])
+
+
+class PathPrecisionTests(unittest.TestCase):
+    def test_docs_and_agent_markdown_do_not_false_trigger_high_risk(self):
+        profile = build_profile({}, ["AGENTS.md", "docs/model-routing.md", "skills/tool-help/SKILL.md"])
+        self.assertEqual(profile["execution_profile"], "standard")
+        self.assertFalse(profile["cross_vendor_required"])
+
+    def test_generic_ui_and_worker_filenames_stay_standard_not_high(self):
+        profile = build_profile({}, ["src/components/SessionCard.tsx", "src/worker.py", "src/models/user.py"])
+        self.assertEqual(profile["execution_profile"], "standard")
+        self.assertFalse(profile["cross_vendor_required"])
+
+    def test_test_only_auth_files_do_not_self_escalate_to_cross_vendor(self):
+        profile = build_profile({}, ["tests/test_auth_session.py", "src/__tests__/api.test.ts"])
+        self.assertEqual(profile["execution_profile"], "standard")
+        self.assertFalse(profile["cross_vendor_required"])
+
+    def test_real_production_security_db_and_manifest_paths_escalate_to_high(self):
+        for path, expected_reason in (
+            ("src/security/credential_policy.py", "security_change"),
+            ("server/db/migrations/001_init.sql", "persistence_change"),
+            ("sql/001_init.sql", "persistence_change"),
+            ("pyproject.toml", "new_dependency"),
+            ("Package.swift", "new_dependency"),
+            ("crates/mcp/server.rs", "model_tool_change"),
+            ("src/AuthProvider.tsx", "auth_change"),
+            ("src/OAuth2Client.ts", "auth_change"),
+            ("Sources/KeychainStore.swift", "security_change"),
+            ("src/DatabaseClient.ts", "persistence_change"),
+            ("src/SqliteStore.rs", "persistence_change"),
+            ("src/MCPServer.ts", "model_tool_change"),
+            ("src/DaemonRunner.rs", "runtime_integration"),
+            ("LaunchAgents/com.app.worker.plist", "runtime_integration"),
+            ("hooks/hooks.json", "runtime_integration"),
+            (".claude-plugin/plugin.json", "runtime_integration"),
+            ("src/commands/auth.rs", "auth_change"),
+            ("skills/x/scripts/oauth_helper.py", "auth_change"),
+        ):
+            profile = build_profile({}, [path])
+            self.assertEqual(profile["execution_profile"], "high", path)
+            self.assertTrue(profile["cross_vendor_required"], path)
+            self.assertIn(expected_reason, profile["reasons"], path)
+
+    def test_non_iterable_changed_files_degrades_cleanly(self):
+        profile = build_profile({}, 3)  # type: ignore[arg-type]
+        self.assertEqual(profile["execution_profile"], "skip")
+
+    def test_rust_bl_review_trigger_matches_python_profile_byte_for_byte(self):
+        bl_bin = HERE.parent / "bin" / "native" / "bl"
+        if not bl_bin.is_file():
+            self.skipTest("native bl binary not built")
+        with tempfile.TemporaryDirectory() as td:
+            ctx = Path(td) / "ctx.json"
+            ctx.write_text(
+                json.dumps(
+                    {
+                        "compatibility_preservation": True,
+                        "lines_changed": 42,
+                        "confidence": True,
+                        "changed_files": ["", "   "],
+                    }
+                )
+            )
+            files = [
+                "AGENTS.md",
+                "src/worker.py",
+                "src/AuthProvider.tsx",
+                "Sources/KeychainStore.swift",
+                "sql/001_init.sql",
+                "hooks/hooks.json",
+                "src/commands/auth.rs",
+            ]
+            file_args = [arg for f in files for arg in ("--changed-file", f)]
+            rust_out = subprocess.run(
+                [str(bl_bin), "review-trigger", "--context", str(ctx), *file_args, "--json"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            py_env = {**__import__("os").environ, "BUILD_LOOP_NATIVE_HOOKS": "off"}
+            py_out = subprocess.run(
+                [sys.executable, str(SCRIPT), "--context", str(ctx), *file_args, "--json"],
+                capture_output=True,
+                text=True,
+                env=py_env,
+                check=True,
+            )
+            self.assertEqual(json.loads(rust_out.stdout), json.loads(py_out.stdout))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

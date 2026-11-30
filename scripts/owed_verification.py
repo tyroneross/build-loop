@@ -791,6 +791,22 @@ def owed_reason_for_record(
         )
 
     if record.get("filesTouched"):
+        harness = record.get("harness")
+        if isinstance(harness, dict) and harness.get("structure") == "direct":
+            if harness.get("review_profile") == "skip" and not strict:
+                try:
+                    import review_trigger  # noqa: WPS433
+
+                    rechecked = review_trigger.build_profile(
+                        {"structure": "direct"},
+                        [str(p) for p in record.get("filesTouched", []) if isinstance(p, str)],
+                    )
+                    if rechecked.get("execution_profile") == "skip" and not rechecked.get(
+                        "independent_review_required"
+                    ):
+                        return None
+                except Exception:  # noqa: BLE001
+                    pass
         return "the run touched files and recorded no independent-auditor verdict"
     return None
 

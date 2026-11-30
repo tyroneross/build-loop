@@ -10,14 +10,17 @@ Claude/Codex/Gemini adapters can consume without calling an LLM.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 import json
 import math
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
 import sys
-from collections.abc import Iterable
-from pathlib import Path
 from typing import Any
 
-PROFILE_VERSION = "1.2"
+PROFILE_VERSION = "1.3"
 UNKNOWN_VALUES = {"unknown", "uncertain", "ambiguous", "tbd", "unverified"}
 TRUE_VALUES = {"1", "true", "yes", "y", "on", "required", "high", "critical"}
 FALSE_VALUES = {"0", "false", "no", "n", "off", "none", "low", "minor", "trivial"}
@@ -42,14 +45,65 @@ PLAN_SIGNALS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("compatibility_preservation", ("compatibility_preservation", "backward_compatibility", "existing_data_compatibility")),
 )
 
-FILE_REASON_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("new_dependency", ("package.json", "package-lock.json", "pyproject.toml", "requirements", "cargo.toml", "go.mod")),
-    ("auth_change", ("auth", "login", "session", "oauth", "permission")),
-    ("security_change", ("security", "secret", "crypto", "permission")),
-    ("network_change", ("api", "http", "fetch", "request", "route", "server")),
-    ("persistence_change", ("db", "database", "storage", "persist", "schema", "migration")),
-    ("model_tool_change", ("llm", "model", "agent", "tool", "mcp")),
-    ("runtime_integration", ("runtime", "server", "worker", "daemon")),
+DEPENDENCY_MANIFEST_NAMES: frozenset[str] = frozenset({
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "pyproject.toml",
+    "uv.lock",
+    "pipfile",
+    "pipfile.lock",
+    "poetry.lock",
+    "cargo.toml",
+    "cargo.lock",
+    "go.mod",
+    "go.sum",
+    "package.swift",
+    "package.resolved",
+    "podfile",
+    "podfile.lock",
+    "gemfile",
+    "gemfile.lock",
+    "composer.json",
+    "composer.lock",
+})
+
+RUNTIME_MANIFEST_NAMES: frozenset[str] = frozenset({"hooks.json", "plugin.json", "manifest.json"})
+
+DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".mdx", ".txt", ".rst", ".adoc"})
+
+TEST_DIRS: frozenset[str] = frozenset({"tests", "test", "__tests__", "fixtures", "evals"})
+
+TOKEN_SPLIT_RE = re.compile(r"[^A-Za-z0-9]+")
+
+FILE_TOKEN_PATTERNS: tuple[tuple[str, frozenset[str]], ...] = (
+    ("auth_change", frozenset({"auth", "oauth", "oidc", "login", "jwt", "passkey", "sso"})),
+    (
+        "security_change",
+        frozenset({
+            "security",
+            "secret",
+            "secrets",
+            "crypto",
+            "credential",
+            "credentials",
+            "keychain",
+            "privilege",
+            "privileged",
+            "permission",
+            "permissions",
+        }),
+    ),
+    ("network_change", frozenset({"api", "http", "https", "graphql", "webhook", "webhooks", "rpc"})),
+    (
+        "persistence_change",
+        frozenset({"db", "database", "sqlite", "postgres", "migration", "migrations", "schema"}),
+    ),
+    ("model_tool_change", frozenset({"mcp", "taxonomy"})),
+    ("runtime_integration", frozenset({"daemon", "launchd", "launchagents", "launchdaemons"})),
 )
 
 REVIEW_STEPS = {
@@ -119,11 +173,12 @@ def _signal_state(flat: dict[str, Any], aliases: Iterable[str]) -> bool | None:
 
 
 def _changed_files_from_context(context: dict[str, Any]) -> list[str]:
-    raw = context.get("changed_files") or context.get("changedFiles") or context.get("files") or []
-    if isinstance(raw, str):
-        return [raw]
-    if isinstance(raw, list):
-        return [str(item) for item in raw]
+    for key in ("changed_files", "changedFiles", "files"):
+        raw = context.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return [raw]
+        if isinstance(raw, list) and raw:
+            return [item for item in raw if isinstance(item, str) and item.strip()]
     return []
 
 
@@ -131,6 +186,8 @@ def _numeric(flat: dict[str, Any], aliases: Iterable[str], *, prefer_lower: bool
     values = []
     for key in {_norm_key(alias) for alias in aliases}:
         for raw in flat.get(key, []):
+            if isinstance(raw, bool):
+                continue
             try:
                 value = float(raw)
                 if math.isfinite(value):
@@ -142,13 +199,101 @@ def _numeric(flat: dict[str, Any], aliases: Iterable[str], *, prefer_lower: bool
     return min(values) if prefer_lower else max(values, key=abs)
 
 
+def _is_non_runtime_surface(posix_path: PurePosixPath) -> bool:
+    """True for pure documentation, prose, or test-only files."""
+    name = posix_path.name.lower()
+    suffix = posix_path.suffix.lower()
+    parts = [p.lower() for p in posix_path.parts[:-1]]
+    if suffix in DOC_EXTENSIONS or name in {"license", "notice", "changelog"}:
+        return True
+    if any(part in TEST_DIRS for part in parts):
+        return True
+    if (
+        name.startswith("test_")
+        or name.endswith(("_test.py", "_test.rs", "_test.go", ".test.ts", ".test.tsx", ".test.js", ".spec.ts", ".spec.js"))
+    ):
+        return True
+    return False
+
+
+def _is_dependency_manifest(posix_path: PurePosixPath) -> bool:
+    name = posix_path.name.lower()
+    if name in DEPENDENCY_MANIFEST_NAMES:
+        return True
+    return name.startswith("requirements") and name.endswith((".txt", ".in"))
+
+
+def _split_camel_and_digits(word: str, out: set[str]) -> None:
+    if not word:
+        return
+    out.add(word.lower())
+    start = 0
+    n = len(word)
+    for i in range(1, n):
+        prev = word[i - 1]
+        cur = word[i]
+        next_is_lower = (i + 1 < n) and word[i + 1].islower()
+        split_here = (
+            (prev.islower() and cur.isupper())
+            or (prev.isupper() and cur.isupper() and next_is_lower)
+            or (prev.isalpha() and cur.isdigit())
+            or (prev.isdigit() and cur.isalpha())
+        )
+        if split_here:
+            sub = word[start:i]
+            if sub:
+                out.add(sub.lower())
+            start = i
+    if 0 < start < n:
+        tail = word[start:]
+        if tail:
+            out.add(tail.lower())
+
+
+def _path_tokens(posix_path: PurePosixPath) -> set[str]:
+    tokens: set[str] = set()
+    parts = [p for p in posix_path.parts if p and p != "."]
+    for idx, part in enumerate(parts):
+        stem = PurePosixPath(part).stem if idx + 1 == len(parts) else part
+        for word in TOKEN_SPLIT_RE.split(stem):
+            _split_camel_and_digits(word, tokens)
+    return tokens
+
+
+def _coerce_file_list(raw: Any) -> list[str]:
+    if isinstance(raw, str):
+        return [raw] if raw.strip() else []
+    if isinstance(raw, Iterable) and not isinstance(raw, (bytes, bytearray, dict)):
+        return [str(item) for item in raw if isinstance(item, (str, Path)) and str(item).strip()]
+    return []
+
+
 def _path_reasons(changed_files: list[str]) -> list[str]:
-    reasons: list[str] = []
-    lowered = [path.lower() for path in changed_files]
-    for reason, needles in FILE_REASON_PATTERNS:
-        if any(needle in path for path in lowered for needle in needles):
-            reasons.append(reason)
-    return reasons
+    reasons: set[str] = set()
+    for raw in changed_files:
+        norm = raw.strip().replace("\\", "/")
+        if not norm:
+            continue
+        p = PurePosixPath(norm)
+        name_lower = p.name.lower()
+        if _is_dependency_manifest(p):
+            reasons.add("new_dependency")
+            continue
+        if _is_non_runtime_surface(p):
+            continue
+        if name_lower in RUNTIME_MANIFEST_NAMES:
+            reasons.add("runtime_integration")
+        if name_lower.endswith(".sql"):
+            reasons.add("persistence_change")
+        if name_lower.endswith(".plist"):
+            lower_norm = norm.lower()
+            if "launch" in lower_norm or "daemon" in lower_norm or "agent" in lower_norm:
+                reasons.add("runtime_integration")
+        tokens = _path_tokens(p)
+        for reason, needles in FILE_TOKEN_PATTERNS:
+            if tokens & needles:
+                reasons.add(reason)
+    return sorted(reasons)
 
 
 def _reasons_from_signals(
@@ -201,8 +346,8 @@ def _metric_reasons(flat: dict[str, Any]) -> tuple[list[str], list[str]]:
     return high_risk_reasons, plan_reasons
 
 
-def build_profile(context: dict[str, Any], changed_files: list[str] | None = None) -> dict[str, Any]:
-    files = [*(changed_files or []), *_changed_files_from_context(context)]
+def build_profile(context: dict[str, Any], changed_files: Iterable[str] | None = None) -> dict[str, Any]:
+    files = [*_coerce_file_list(changed_files), *_changed_files_from_context(context)]
     flat = _flatten(context)
     metric_high_risk, metric_plan = _metric_reasons(flat)
     high_risk_reasons = [
@@ -251,6 +396,7 @@ def build_profile(context: dict[str, Any], changed_files: list[str] | None = Non
 
 
 def _load_context(path: str | None) -> dict[str, Any]:
+    explicit = path is not None
     if path is None:
         default = Path(".build-loop/state.json")
         if default.exists():
@@ -260,13 +406,44 @@ def _load_context(path: str | None) -> dict[str, Any]:
     try:
         loaded = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
+        if not explicit:
+            print(f"warning: ignoring unreadable default {path}: {exc}", file=sys.stderr)
+            return {}
         raise SystemExit(f"failed to read context JSON: {exc}") from exc
     if not isinstance(loaded, dict):
+        if not explicit:
+            return {}
         raise SystemExit("context JSON must be an object")
     return loaded
 
 
+def _native_bl_is_fresh(native_dir: Path) -> bool:
+    try:
+        built = (native_dir / "bl.sources").read_text(encoding="utf-8").splitlines()[0].strip()
+        current = (native_dir / "sources.current").read_text(encoding="utf-8").splitlines()[0].strip()
+    except (OSError, IndexError, UnicodeDecodeError):
+        return False
+    return bool(built) and built == current
+
+
+def _try_native_cli(argv: list[str]) -> int | None:
+    if os.environ.get("BUILD_LOOP_NATIVE_HOOKS") == "off":
+        return None
+    bl_bin = Path(__file__).resolve().parent.parent / "bin" / "native" / "bl"
+    if not (bl_bin.is_file() and os.access(bl_bin, os.X_OK) and _native_bl_is_fresh(bl_bin.parent)):
+        return None
+    try:
+        proc = subprocess.run([str(bl_bin), "review-trigger", *argv], check=False)
+    except OSError:
+        return None
+    return None if proc.returncode in {75, 126, 127} else proc.returncode
+
+
 def main(argv: list[str] | None = None) -> int:
+    effective_argv = list(sys.argv[1:] if argv is None else argv)
+    native_rc = _try_native_cli(effective_argv)
+    if native_rc is not None:
+        return native_rc
     parser = argparse.ArgumentParser(description="Emit build-loop quality gate trigger profile")
     parser.add_argument("--context", help="JSON context file; defaults to .build-loop/state.json when present")
     parser.add_argument("--changed-file", action="append", default=[], help="Changed file path; repeatable")

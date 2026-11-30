@@ -14,6 +14,8 @@
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
+pub mod pre_bash;
+
 /// One tool call the agent asked about, in protocol-neutral terms.
 pub struct Request<'a> {
     /// ACP tool kind (`read`, `edit`, `delete`, `move`, `search`, `execute`,

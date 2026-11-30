@@ -183,3 +183,68 @@ fn literal_private_keys_remain_objects() {
         assert_eq!(output.stdout, object.as_bytes());
     }
 }
+
+#[test]
+fn fast_pass_allows_pure_local_commands_without_spawning_dispatcher() {
+    // Dispatcher writes sentinel and exits 2 if invoked; fast-pass must not touch it.
+    let fixture = Fixture::new("echo invoked > dispatcher.ran; exit 2");
+    let unopted_dir = fixture.0.join("unopted-proj");
+    let opted_dir = fixture.0.join("opted-proj");
+    fs::create_dir_all(&unopted_dir).unwrap();
+    fs::create_dir_all(opted_dir.join(".build-loop")).unwrap();
+    fs::write(opted_dir.join(".build-loop/state.json"), "{}").unwrap();
+    for (cwd, expected) in [(&unopted_dir, &b"{}"[..]), (&opted_dir, &b"{}\n"[..])] {
+        for cmd in [
+            "pytest -q",
+            "ls -la",
+            "rg build_profile scripts",
+            "cargo test --workspace",
+            "git status -sb",
+            "git -C /tmp diff --stat",
+        ] {
+            let event = serde_json::json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "cwd": cwd.to_string_lossy(),
+                "tool_input": {"command": cmd}
+            });
+            let mut child = fixture.command().stdin(Stdio::piped()).start();
+            child.stdin.take().unwrap().write_all(event.to_string().as_bytes()).unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert_eq!(output.status.code(), Some(0), "cmd={cmd}");
+            assert_eq!(output.stdout, expected, "cmd={cmd}");
+            assert!(!fixture.0.join("dispatcher.ran").exists(), "dispatcher ran for {cmd}");
+        }
+    }
+}
+
+#[test]
+fn risky_or_chained_commands_always_delegate_to_dispatcher() {
+    let fixture = Fixture::new("echo delegated >> dispatcher.count; printf '{\"systemMessage\":\"checked\"}'");
+    for cmd in [
+        "pytest -q && git push origin main",
+        "git push origin main",
+        "git -c credential.helper=osxkeychain status",
+        "git worktree remove /tmp/wt",
+        "rm -rf /tmp/wt",
+        "sudo ls",
+        "gh api repos/owner/repo -X POST",
+        "python3 -c 'while True: pass'",
+        "FOO=bar ls",
+        "ls $HOME",
+    ] {
+        let event = serde_json::json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "cwd": fixture.0.to_string_lossy(),
+            "tool_input": {"command": cmd}
+        });
+        let mut child = fixture.command().stdin(Stdio::piped()).start();
+        child.stdin.take().unwrap().write_all(event.to_string().as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "cmd={cmd}");
+        assert_eq!(output.stdout, br#"{"systemMessage":"checked"}"#, "cmd={cmd}");
+    }
+    let lines = fs::read_to_string(fixture.0.join("dispatcher.count")).unwrap();
+    assert_eq!(lines.lines().count(), 10);
+}

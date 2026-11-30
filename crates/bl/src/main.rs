@@ -39,6 +39,7 @@ mod stop_context;
 mod sys;
 mod trace;
 mod tool_state;
+mod workflow_cmd;
 
 use std::io::{Seek, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -156,6 +157,12 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("route") {
         std::process::exit(route_cmd::main(&args[1..]));
+    }
+    if args.first().map(String::as_str) == Some("review-trigger") {
+        std::process::exit(workflow_cmd::review_trigger_main(&args[1..]));
+    }
+    if args.first().map(String::as_str) == Some("closeout") {
+        std::process::exit(workflow_cmd::closeout_main(&args[1..]));
     }
     if args.len() >= 2 && args[0] == "hook" && args[1] == "session-start" {
         session_start::main(started, &args[2..]);

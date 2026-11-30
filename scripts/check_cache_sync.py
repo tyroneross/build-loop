@@ -204,7 +204,15 @@ def find_installed_versions(cache_root: Path, name: str) -> list[Path]:
     return sorted(versions, key=lambda p: p.name, reverse=True)
 
 
-def default_cache(source: Path, host: str, name: str, version: str, marketplace: str | None) -> tuple[Path, list[Path]]:
+def default_cache(
+    source: Path,
+    host: str,
+    name: str,
+    version: str,
+    marketplace: str | None,
+    *,
+    allow_source_symlink: bool = False,
+) -> tuple[Path, list[Path]]:
     if host == "claude":
         # Marketplace fallback can point at a retired cache after a plugin moves.
         # Prefer the host's registered installation rather than a source heuristic.
@@ -224,11 +232,22 @@ def default_cache(source: Path, host: str, name: str, version: str, marketplace:
                         continue
                     if entry.get("scope") == "project" and entry.get("projectPath") != str(source.resolve()):
                         continue
-                    path = Path(entry.get("installPath", "")).expanduser().resolve()
-                    if not path.is_relative_to(cache_root) or path.parent.name != name or path.name != version:
+                    raw_path = Path(entry.get("installPath", "")).expanduser()
+                    slot_parent = raw_path.parent.resolve()
+                    if not slot_parent.is_relative_to(cache_root) or raw_path.parent.name != name or raw_path.name != version:
                         raise ValueError("registered Claude cache path is invalid; use --cache explicitly")
-                    if path.is_dir():
-                        matches.add(path)
+                    if raw_path.is_symlink():
+                        resolved_target = raw_path.resolve()
+                        if not allow_source_symlink or resolved_target != source.resolve():
+                            raise ValueError("registered Claude cache path is invalid; use --cache explicitly")
+                        if resolved_target.is_dir():
+                            matches.add(raw_path)
+                    else:
+                        path = raw_path.resolve()
+                        if not path.is_relative_to(cache_root) or path.parent.name != name or path.name != version:
+                            raise ValueError("registered Claude cache path is invalid; use --cache explicitly")
+                        if path.is_dir():
+                            matches.add(path)
             if len(matches) > 1:
                 raise ValueError("multiple registered Claude caches; select --cache or --marketplace explicitly")
             if matches:
@@ -438,12 +457,16 @@ def main() -> int:
         if args.claude_cache:
             claude_cache = Path(args.claude_cache).resolve()
         else:
-            claude_cache, _ = default_cache(source, "claude", name, version, args.marketplace)
+            claude_cache, _ = default_cache(
+                source, "claude", name, version, args.marketplace, allow_source_symlink=True
+            )
         if args.codex_cache:
             codex_cache = Path(args.codex_cache).resolve()
             stale_versions: list[Path] = []
         else:
-            codex_cache, stale_versions = default_cache(source, "codex", name, version, args.marketplace)
+            codex_cache, stale_versions = default_cache(
+                source, "codex", name, version, args.marketplace, allow_source_symlink=True
+            )
 
         missing: list[dict] = []
         if not claude_cache.exists():
@@ -533,7 +556,9 @@ def main() -> int:
         cache = Path(args.cache).resolve()
         stale_versions: list[Path] = []
     else:
-        cache, stale_versions = default_cache(source, args.host, name, version, args.marketplace)
+        cache, stale_versions = default_cache(
+            source, args.host, name, version, args.marketplace, allow_source_symlink=True
+        )
 
     if not cache.exists():
         if args.host == "codex" and stale_versions:

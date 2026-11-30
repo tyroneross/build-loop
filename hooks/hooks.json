@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "root=\"${CLAUDE_PLUGIN_ROOT:-$CLAUDE_PROJECT_DIR}\"; hook=\"$root/scripts/hooks/pre_bash_dispatch.sh\"; if [ -x \"$hook\" ]; then \"$hook\"; else printf '{}'; fi",
+            "command": "_bl_bash_child() { p=\"\"; cancelled=0; interrupted=0; trap 'cancelled=1; interrupted=1; if [ -n \"$p\" ]; then kill -TERM \"$p\" 2>/dev/null || :; fi' HUP INT TERM; BUILD_LOOP_PRE_BASH_SHELL=\"${BASH:-/bin/bash}\" BUILD_LOOP_PRE_BASH_PARENT_PID=\"$PPID\" \"$@\" <&3 3<&- & p=$!; if [ \"$cancelled\" = 1 ]; then kill -TERM \"$p\" 2>/dev/null || :; fi; while :; do interrupted=0; child_rc=0; wait \"$p\" || child_rc=$?; if [ \"$child_rc\" -le 128 ] || [ \"$interrupted\" = 0 ]; then break; fi; done; trap - HUP INT TERM; if [ \"$cancelled\" = 1 ]; then exit 0; fi; return \"$child_rc\"; } 3<&0; root=\"${CLAUDE_PLUGIN_ROOT:-$CLAUDE_PROJECT_DIR}\"; hook=\"$root/scripts/hooks/pre_bash_dispatch.sh\"; if [ \"${BUILD_LOOP_NATIVE_HOOKS:-}\" != off ] && [ -x \"$root/bin/native/bl\" ] && { read -r a < \"$root/bin/native/bl.sources\"; } 2>/dev/null && { read -r b < \"$root/bin/native/sources.current\"; } 2>/dev/null && [ -n \"$b\" ] && [ \"$a\" = \"$b\" ]; then _bl_bash_child \"$root/bin/native/bl\" hook pre-bash; rc=$?; case \"$rc\" in 75|126|127) ;; *) exit \"$rc\" ;; esac; fi; if [ -x \"$hook\" ]; then BUILD_LOOP_NATIVE_HOOKS=off exec \"$hook\"; else printf '{}'; fi",
             "timeout": 20
           },
           {

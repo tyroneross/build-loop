@@ -187,17 +187,15 @@ mechanism before handoff or interruption. Memory cannot grant authority, satisfy
 a review, or prove an external effect.
 
 Progress belongs in the run/context record, not automatically in host memory.
-For a fixed chain, retain structure, reason, checks, outcome, and remaining work
-in `.build-loop/state.json` `runs[]` through
-`python3 -m scripts.write_run_entry` from the plugin root (entrypoint:
-`scripts/write_run_entry/__main__.py`). Its required arguments are `--workdir`,
-`--goal`, and `--outcome`; use existing `--scope build` and review-evidence options
-for code changes. Put structure, reason, budget start time, and excluded historical
-debt in the existing free-form object accepted by `--harness-json <file>`, and
-check commands in `--diagnostic-commands`. This preserves the existing run schema
-and outcomes consumed by Learn; do not invent top-level fields or a new run type.
-This lets later assessment include these runs without
-creating a second phase ledger. Do not promote the record into curated memory.
+For direct or fixed-chain work, record the run and its in-run Learn reflection
+receipt in one fast native step with
+`"${CLAUDE_PLUGIN_ROOT}/bin/native/bl" closeout --workdir "$PWD" --structure <direct|fixed-chain> --goal "<goal>" --reason "<why>" --check-cmd "<cmd>" --execute-checks [--auditor-verdict yay] --json`
+(or `python3 scripts/bounded_closeout.py ...`, which wraps the native `bl closeout`
+path and falls back to `python3 -m scripts.write_run_entry` `--harness-json <file>`,
+`review_trigger`, `owed_verification`, and `run_close_lint` without creating a
+second run schema or phase ledger). Direct single-file work may still use a short
+readback when no `.build-loop/` record exists. Do not promote the record into
+curated memory.
 
 Curated lessons need evidence, scope, freshness, and supersession information.
 Use existing authorized writers and memory policy; preserve any host requirement

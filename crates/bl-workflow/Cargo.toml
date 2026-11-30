@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2025-2026 Tyrone Ross, Jr <46267523+tyroneross@users.noreply.github.com>
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "bl-workflow"
+description = "Reusable Build Loop workflow engine: deterministic risk/review profiling, atomic run-ledger closeout, and fast in-run Learn reflection receipts."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"

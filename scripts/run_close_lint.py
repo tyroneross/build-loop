@@ -422,6 +422,8 @@ def _apply_acceptance_results(workdir: Path, envelope: dict[str, Any]) -> dict[s
         ]
         if not code_touched:
             return envelope
+        if envelope.get("bounded_checks_recorded"):
+            return envelope
         envelope.update(
             status="acceptance_incomplete",
             acceptance_complete=False,
@@ -728,12 +730,23 @@ def _check_record(
                 )
                 return envelope
             envelope["learn_complete"] = True
+        latest = matches[-1]
+        harness = latest.get("harness") if isinstance(latest.get("harness"), dict) else {}
+        diag_cmds = latest.get("diagnosticCommands")
+        bounded_checks = (
+            harness.get("structure") in {"direct", "fixed-chain"}
+            and harness.get("checks_executed") is True
+            and harness.get("checks_passed") is True
+            and isinstance(diag_cmds, list)
+            and len(diag_cmds) > 0
+        )
         envelope.update(
             status="recorded",
             reason=f"run_id {resolved_id!r} present in state.json.runs[]",
             orchestrator_grade=any(is_orchestrator_grade(r) for r in matches),
-            files_touched=matches[-1].get("filesTouched", []),
-            run_date=matches[-1].get("date"),
+            files_touched=latest.get("filesTouched", []),
+            run_date=latest.get("date"),
+            bounded_checks_recorded=bounded_checks,
         )
         return envelope
 

@@ -172,12 +172,22 @@ def tree_fingerprint(root: Path) -> str:
     return value.hexdigest()
 
 
+def _ensure_not_overlapping_source(source: Path, cache: Path) -> None:
+    source_real = source.expanduser().resolve()
+    cache_real = cache.expanduser().resolve()
+    if (
+        cache_real == source_real
+        or cache_real.is_relative_to(source_real)
+        or source_real.is_relative_to(cache_real)
+    ):
+        raise SyncError(f'refusing to sync into source path: {cache}')
+
+
 def sync_full_tree(source: Path, cache: Path, dry_run: bool) -> int:
     files = [p for p in source.rglob('*') if p.is_file() and not any(part in EXCLUDE_DIRS for part in p.parts)]
     if dry_run:
         return len(files)
-    if cache.resolve() == source.resolve() or cache.resolve() in source.resolve().parents:
-        raise SyncError(f'refusing to sync into source path: {cache}')
+    _ensure_not_overlapping_source(source, cache)
     parent = cache.parent
     parent.mkdir(parents=True, exist_ok=True)
     tmp = copy_tree_to_temp(source, parent)
@@ -214,6 +224,8 @@ def sync_full_tree(source: Path, cache: Path, dry_run: bool) -> int:
 
 
 def sync_targeted_files(source: Path, cache: Path, files: list[str], dry_run: bool) -> tuple[int, list[str]]:
+    if not dry_run:
+        _ensure_not_overlapping_source(source, cache)
     missing: list[str] = []
     copied = 0
     for raw in files:
@@ -247,6 +259,11 @@ def load_host_manifest(source: Path, host: str, explicit: bool) -> dict[str, Any
     return cache_sync.load_manifest(source, host)
 
 
+def _explicit_cache_arg(raw_arg: str) -> Path:
+    candidate = Path(raw_arg).expanduser()
+    return candidate if candidate.is_symlink() else candidate.resolve()
+
+
 def resolve_cache(
     *,
     source: Path,
@@ -255,13 +272,13 @@ def resolve_cache(
     args: argparse.Namespace,
 ) -> tuple[Path, list[Path]]:
     if host == "claude" and args.claude_cache:
-        return Path(args.claude_cache).expanduser().resolve(), []
+        return _explicit_cache_arg(args.claude_cache), []
     if host == "codex" and args.codex_cache:
-        return Path(args.codex_cache).expanduser().resolve(), []
+        return _explicit_cache_arg(args.codex_cache), []
     if args.cache:
         if args.host == "all":
             raise SyncError("--cache can only be used with --host claude or --host codex")
-        return Path(args.cache).expanduser().resolve(), []
+        return _explicit_cache_arg(args.cache), []
     name = manifest.get("name")
     version = manifest.get("version")
     if not name or not version:
@@ -318,6 +335,7 @@ def sync_one_host(
     if manifest is None:
         return {"host": host, "action": "skipped", "reason": "missing_manifest"}
     cache, stale_versions = resolve_cache(source=source_for_manifest, host=host, manifest=manifest, args=args)
+    _ensure_not_overlapping_source(Path(args.source), cache)
     with cache_lock(cache):
         try:
             origin = cache_sync.selected_origin(cache, host)
