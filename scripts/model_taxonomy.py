@@ -244,8 +244,23 @@ def _inherit_family_meta(model_id: str, models: dict[str, Any]) -> dict[str, Any
     if not expected_provider:
         return None
     # Family token is whatever follows the vendor ("claude-opus-5" -> "opus").
+    # Google uses version-first ids ("gemini-4-neon", "gemini-3.8-flash"), where
+    # parts[1] is numeric; fall back to a matching vendor-scoped family row.
     family = parts[1]
     meta = models.get(family)
+    if not isinstance(meta, dict) and vendor == "gemini" and len(parts) >= 3:
+        suffix = "-".join(parts[2:])
+        matches = []
+        for cand_key, cand_meta in models.items():
+            if not isinstance(cand_meta, dict) or cand_meta.get("provider") != expected_provider:
+                continue
+            cand_parts = cand_key.lower().split("-")
+            if len(cand_parts) >= 3 and "-".join(cand_parts[2:]) == suffix:
+                is_active = cand_meta.get("status") not in ("superseded", "retired")
+                matches.append((is_active, str(cand_meta.get("released") or ""), cand_key, cand_meta))
+        if matches:
+            matches.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            _, _, family, meta = matches[0]
     if not isinstance(meta, dict):
         return None
     if meta.get("provider") != expected_provider:

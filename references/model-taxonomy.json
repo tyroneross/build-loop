@@ -937,6 +937,61 @@
       "evidence": "Cursor first-party coding model. Task inline dispatch exposes composer-2.5-fast as the picker-default variant; the non-fast slug is frontmatter-only unless the picker is set to standard. Not placed in a preferred chain: Cursor already reaches sonnet/terra when those providers are in the host set; Composer is the Code-tier fallback when the session Task allowlist has no Sonnet/Terra slug.",
       "evidence_tier": "T2 host Task slug list"
     },
+    "gemini-4-neon": {
+      "provider": "google",
+      "label": "Gemini 4 Neon",
+      "segment": "generative_reasoning",
+      "tier": "T2",
+      "tags": [
+        "frontier",
+        "long-context",
+        "agentic",
+        "api-only"
+      ],
+      "released": "2026-11-01",
+      "status": "candidate-unverified",
+      "aliases": [
+        "gemini-4-neon-high",
+        "gemini-4-neon-preview"
+      ],
+      "evidence": "Google Gemini 4 Neon frontier reasoning/agentic model (1,048,576 input context). Held as candidate-unverified until benchmarked in a local bakeoff; NOT placed in a preferred chain so recency tie-breaking does not override verified routing.",
+      "evidence_tier": "T2 host runtime"
+    },
+    "gemini-4-carbon": {
+      "provider": "google",
+      "label": "Gemini 4 Carbon",
+      "segment": "generative_reasoning",
+      "tier": "T3",
+      "tags": [
+        "long-context",
+        "agentic",
+        "api-only"
+      ],
+      "released": "2026-10-01",
+      "status": "candidate-unverified",
+      "aliases": [
+        "gemini-4-carbon-preview"
+      ],
+      "evidence": "Google Gemini 4 Carbon executing model (1,048,576 input context). Held as candidate-unverified until benchmarked in a local bakeoff.",
+      "evidence_tier": "T2 host runtime"
+    },
+    "gemini-3.8-flash": {
+      "provider": "google",
+      "label": "Gemini 3.8 Flash",
+      "segment": "generative_reasoning",
+      "tier": "T3",
+      "tags": [
+        "long-context",
+        "agentic",
+        "cheap",
+        "api-only"
+      ],
+      "released": "2026-09-15",
+      "status": "candidate-unverified",
+      "aliases": [],
+      "evidence": "Successor to gemini-3.7-flash (1,048,576 input context). Held as candidate-unverified until benchmarked in a local bakeoff.",
+      "evidence_tier": "T2 host runtime"
+    },
     "gemini-3.7-flash": {
       "provider": "google",
       "label": "Gemini 3.7 Flash",

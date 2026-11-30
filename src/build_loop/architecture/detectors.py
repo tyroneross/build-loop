@@ -100,7 +100,7 @@ _INFRA_JS = {
 # R4 — Python LLM SDK modules the scanner's JS-oriented SERVICE_PATTERNS miss
 # (scan_repo emits zero connections for bare `import anthropic` /
 # `from openai import OpenAI`). Python-only; JS LLM SDK stays scanner-sourced.
-_LLM_PY_MODULES = {"anthropic": "anthropic", "openai": "openai"}
+_LLM_PY_MODULES = {"anthropic": "anthropic", "openai": "openai", "google.genai": "google"}
 
 _NULL_LABELS = {"purpose": None, "model_class": None, "model_example": None}
 

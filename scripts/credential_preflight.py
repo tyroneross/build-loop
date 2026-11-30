@@ -51,6 +51,7 @@ WELL_KNOWN_KEYS: frozenset[str] = frozenset(
         "COHERE_API_KEY",
         "MISTRAL_API_KEY",
         "GOOGLE_API_KEY",
+        "GEMINI_API_KEY",
         "GOOGLE_GENERATIVE_AI_API_KEY",
         "HUGGINGFACE_API_KEY",
         "REPLICATE_API_TOKEN",
