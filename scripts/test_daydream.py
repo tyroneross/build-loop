@@ -67,6 +67,16 @@ def test_scope_budget_and_symlink_are_visible(repo):
     assert not any(d["path"].endswith("z.md") for d in full["manifest"])
 
 
+@pytest.mark.parametrize("incremental", [False, True])
+@pytest.mark.parametrize(("content", "reason"), [(b"a\0b", "binary"), (b"\xff", "invalid_utf8")])
+def test_rejected_text_reports_reason(repo, incremental, content, reason):
+    path = tracked(repo, "invalid.md", "")
+    path.write_bytes(content)
+    report = daydream.scan([repo], incremental=incremental)
+    assert report["coverage"]["gaps"] == [{"path": str(path), "reason": reason}]
+    assert report["manifest"] == []
+
+
 def test_incremental_prioritizes_changes_and_revalidates_content(repo):
     for name in ["a.md", "b.md", "z.md"]:
         tracked(repo, name, "old [x](missing)" if name == "z.md" else "old content")

@@ -88,6 +88,14 @@ def read_bounded(path: Path, root: Path, limit: int, on_read=None, expected_size
     return data
 
 
+def read_gap_reason(exc: Exception) -> str:
+    if isinstance(exc, UnicodeDecodeError):
+        return "invalid_utf8"
+    if isinstance(exc, ValueError):
+        return str(exc)[:100]
+    return type(exc).__name__
+
+
 def git_files(root: Path) -> list[str]:
     actual = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
                             capture_output=True, text=True, timeout=15, check=True)
@@ -205,7 +213,7 @@ def incremental_inventory(roots: list[Path], max_files: int, max_bytes: int,
                 if fp == [st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino]:
                     current["observed"][name] = fp
             except (OSError, ValueError, UnicodeError) as exc:
-                receipt["gaps"].append({"path": str(path), "reason": type(exc).__name__})
+                receipt["gaps"].append({"path": str(path), "reason": read_gap_reason(exc)})
                 continue
             receipt["files_read"] += 1
             docs.append({"path": str(path), "root": str(root), "relative": name,
@@ -251,8 +259,7 @@ def inventory(roots: list[Path], max_files: int, max_bytes: int,
                 data = read_bounded(path, root, min(max_file_bytes, max_bytes - receipt["bytes_read"]), charge)
                 text = data.decode("utf-8", errors="strict")
             except (OSError, ValueError, UnicodeError) as exc:
-                reason = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
-                receipt["gaps"].append({"path": str(path), "reason": reason[:100]})
+                receipt["gaps"].append({"path": str(path), "reason": read_gap_reason(exc)})
                 continue
             receipt["files_read"] += 1
             docs.append({"path": str(path), "root": str(root), "relative": name,
