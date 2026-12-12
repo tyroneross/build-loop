@@ -140,7 +140,7 @@ def _default_close_criteria(
         f"{branch} is merged into {merge_target}",
     ]
     if kind == "worktree":
-        criteria.append("worktree folder is removed from .build-loop/worktrees")
+        criteria.append("owned worktree folder is removed")
     if review_hold:
         criteria.append("human review disposition is recorded before branch deletion")
     else:

@@ -220,6 +220,7 @@ def is_undeclared(exposure_class: str) -> bool:
 #: another agent's checkout as this plugin's surface. Matched on whole path SEGMENTS, never
 #: substrings, so a legitimately named skill like `data-plane-worktrees` survives.
 EXCLUDED_PATH_SEGMENTS: tuple[tuple[str, ...], ...] = (
+    ("worktrees", "managed", "build-loop"),
     (".build-loop", "worktrees"),
     (".claude", "worktrees"),
     ("node_modules",),

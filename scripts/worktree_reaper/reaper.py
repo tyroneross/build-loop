@@ -3,7 +3,7 @@
 """Report leaked run worktrees and explicitly delegate safe finalization.
 
 This module never mutates Git directly. It discovers only attributable
-.build-loop/worktrees/run-* candidates. Default behavior is report-only.
+run-* candidates in project and legacy Build Loop containers. Default behavior is report-only.
 An explicit caller must provide both act=True and owner_released=True; even then,
 scripts.collapse_run remains the sole destructive authority.
 """
@@ -22,12 +22,11 @@ except ImportError:  # direct __main__.py path inserts scripts/ on sys.path
     import collapse_run  # type: ignore
 
 try:
-    from scripts import worktree_inventory
+    from scripts import worktree_guard, worktree_inventory
 except ImportError:  # direct __main__.py path inserts scripts/ on sys.path
-    import worktree_inventory  # type: ignore
+    import worktree_guard, worktree_inventory  # type: ignore
 
 
-WORKTREE_ROOT_REL = Path(".build-loop") / "worktrees"
 STATE_REL = Path(".build-loop") / "state.json"
 DEFAULT_MIN_AGE_HOURS = 2.0
 
@@ -229,8 +228,8 @@ def reap_worktrees(
         )
         return result
 
-    root = workdir / WORKTREE_ROOT_REL
-    if not root.exists():
+    roots = [r for r in worktree_guard.managed_roots(workdir) if r.is_dir()]
+    if not roots:
         return result
 
     state = _load_state(workdir)
@@ -257,8 +256,8 @@ def reap_worktrees(
             {"reason": "--owner-released without --act is report-only"}
         )
 
-    for entry in sorted(root.iterdir()):
-        if not entry.is_dir():
+    for entry in sorted(item for root in roots for item in root.iterdir()):
+        if entry.is_symlink() or not entry.is_dir():
             continue
         if not entry.name.startswith("run-"):
             result.skipped_not_run.append({"path": str(entry)})

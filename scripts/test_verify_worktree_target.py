@@ -183,8 +183,8 @@ def test_different_repo_mismatches(tmp_path: Path) -> None:
     assert result["correct_provision_cmd"] is not None
     intended_toplevel = str(intended.resolve())
     assert intended_toplevel in result["correct_provision_cmd"]
-    assert "worktree add" in result["correct_provision_cmd"]
-    assert "-b bl/my-fix" in result["correct_provision_cmd"]
+    assert "worktree_guard.py" in result["correct_provision_cmd"]
+    assert "--slug my-fix" in result["correct_provision_cmd"]
 
 
 def test_different_repo_no_origin_still_mismatches(tmp_path: Path) -> None:
@@ -300,19 +300,16 @@ def test_decide_match_no_shared_signal_mismatches() -> None:
 def test_build_provision_cmd_uses_worktree_guard_canonicals(tmp_path: Path) -> None:
     intended = tmp_path / "intended-repo"
     cmd = vwt.build_provision_cmd(str(intended), "My Fix!")
-    assert cmd.startswith(f"git -C {intended} worktree add ")
-    assert ".build-loop/worktrees/my-fix" in cmd
-    assert cmd.endswith("-b bl/my-fix")
-
-
-def test_build_provision_cmd_is_shell_safe_for_spaced_paths() -> None:
-    # The orchestrator executes this command verbatim; a path with a space must
-    # round-trip through shlex.split to the intended argv (auditor finding f3).
-    intended = "/tmp/my repo dir"
-    cmd = vwt.build_provision_cmd(intended, "fix")
     argv = shlex.split(cmd)
-    assert argv[0] == "git"
-    assert argv[1] == "-C"
-    assert argv[2] == intended  # single argv element despite the spaces
-    assert argv[3] == "worktree"
-    assert argv[4] == "add"
+    assert Path(argv[1]).name == "worktree_guard.py"
+    assert argv[2:] == ["--workdir", str(intended), "--slug", "My Fix!", "--base", "HEAD"]
+
+
+def test_build_provision_cmd_is_shell_safe_for_spaced_paths(tmp_path: Path) -> None:
+    intended = tmp_path / "my repo dir"
+    subprocess.run(["git", "init", "-b", "main", str(intended)], check=True)
+    subprocess.run(["git", "-C", str(intended), "-c", "user.name=Test", "-c",
+                    "user.email=test@example.com", "commit", "--allow-empty", "-m", "init"], check=True)
+    argv = shlex.split(vwt.build_provision_cmd(str(intended), "fix"))
+    subprocess.run(argv, check=True)
+    assert (intended / "worktrees/managed/build-loop/fix/.git").is_file()

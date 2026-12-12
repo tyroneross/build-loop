@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025-2026 Tyrone Ross, Jr <46267523+tyroneross@users.noreply.github.com>
 # SPDX-License-Identifier: Apache-2.0
-"""Report stale ``.build-loop/worktrees/run-*`` candidates.
+"""Report stale ``run-*`` candidates.
 
 Default behavior is read-only. Explicit act mode requires positive owner
 release and delegates to ``scripts.collapse_run``; this package never mutates

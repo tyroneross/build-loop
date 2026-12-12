@@ -488,3 +488,23 @@ def test_default_output_flags_an_unmerged_skip_too(tmp_path: Path) -> None:
 
     printed = err.getvalue()
     assert str(path) in printed, "an unmerged skip holding a .env must be named by default"
+
+
+def test_only_owned_physical_project_paths_are_candidates(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    path, branch, run_id = _make_run_worktree(repo, "project")
+    project = repo.parent / "worktrees"
+    root = project / "managed/build-loop"
+    root.mkdir(parents=True)
+    moved = root / path.name
+    _git(repo, "worktree", "move", str(path), str(moved))
+    _age_folder(moved)
+    _write_state(repo, run_id, branch, moved)
+    assert [c["path"] for c in reap_worktrees(repo).candidates] == [str(moved)]
+    outside = project / path.name
+    _git(repo, "worktree", "move", str(moved), str(outside))
+    _age_folder(outside)
+    _write_state(repo, run_id, branch, outside)
+    moved.symlink_to(outside)
+    assert not reap_worktrees(repo).candidates
+    assert outside.is_dir()

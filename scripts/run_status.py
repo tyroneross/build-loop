@@ -55,19 +55,10 @@ def _git(workdir: Path, *args: str) -> tuple[int, str]:
     return result.returncode, result.stdout.strip()
 
 
-def _managed_worktree(root: Path, raw: Any) -> Path | None:
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    try:
-        managed_root = (root / ".build-loop" / "worktrees").resolve()
-        candidate = Path(raw).expanduser()
-        if not candidate.is_absolute():
-            candidate = root / candidate
-        candidate = candidate.resolve(strict=False)
-        candidate.relative_to(managed_root)
-    except (OSError, RuntimeError, ValueError):
-        return None
-    return candidate
+try:
+    from worktree_guard import managed_checkout as _managed_worktree
+except ImportError:
+    from scripts.worktree_guard import managed_checkout as _managed_worktree
 
 
 def _registered_worktrees(root: Path) -> dict[Path, str | None]:

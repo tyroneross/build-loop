@@ -16,7 +16,7 @@ Format spec + drift gate: `architecture/README.md`.
 
 <!-- ARCH_COMPONENTS_START -->
 <!-- run: python3 scripts/architecture_diagram/generate.py -->
-**29 agents · 58 skills · 498 scripts · 9 hooks** (auto-discovered bcc8246c)
+**29 agents · 58 skills · 498 scripts · 9 hooks** (auto-discovered ad5128d0)
 
 <details><summary>agents</summary>
 

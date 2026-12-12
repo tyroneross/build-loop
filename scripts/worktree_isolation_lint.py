@@ -78,10 +78,11 @@ from pathlib import Path
 from typing import Any
 
 # A WorkingDirectory is a "dedicated worktree" (safe) when it matches one of these.
-# build-loop canonical worktrees live under <repo>/.build-loop/worktrees (see
+# build-loop canonical worktrees live under <project>/worktrees/managed/build-loop (see
 # worktree_guard.CANONICAL_WORKTREE_ROOT); the deliverable also names the shape
 # build-loop.worktrees/<agent>-<task>. Accept either convention.
 WORKTREE_DIR_MARKERS = (
+    "/worktrees/managed/build-loop/",
     "/.build-loop/worktrees/",
     ".worktrees/",
     "/.claude/worktrees/",

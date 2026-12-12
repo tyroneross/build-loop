@@ -6,7 +6,7 @@ Spec: ``docs/SPEC-run-worktree-isolation.md`` Phase 1a.
 
 Acceptance criteria:
   AC-W1: Fresh ``generate_or_resume(provision_worktree=True)`` creates a real
-         git worktree at ``.build-loop/worktrees/run-<short>/`` on branch
+         git worktree at ``worktrees/managed/build-loop/run-<short>/`` on branch
          ``bl/run-<short>`` and persists the absolute path + branch to
          ``state.execution``.
   AC-W2: Resume preserves the existing ``run_worktree_path`` verbatim and
@@ -73,7 +73,7 @@ def test_provision_creates_worktree_under_canonical_root(tmp_path: Path) -> None
 
     bli_id = exec_block["build_loop_id"]
     short = bli_id.rsplit("-", 1)[-1]
-    expected_path = (repo / ".build-loop" / "worktrees" / f"run-{short}").resolve()
+    expected_path = (repo.parent / "worktrees/managed/build-loop" / f"run-{short}").resolve()
     expected_branch = f"bl/run-{short}"
 
     assert exec_block["run_worktree_path"] == str(expected_path)
@@ -134,7 +134,7 @@ def test_resume_preserves_worktree_path(tmp_path: Path) -> None:
     assert Path(original_path).is_dir(), "resume must not delete the worktree"
     # No second worktree got added.
     wt_list = _git(repo, "worktree", "list").stdout
-    assert wt_list.count(".build-loop/worktrees/run-") == 1
+    assert wt_list.count("worktrees/managed/build-loop/run-") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -184,4 +184,4 @@ def test_default_provision_false_is_legacy_behaviour(tmp_path: Path) -> None:
     assert "data_manifest_path" not in exec_block
     assert "data_root" not in exec_block
     # And no worktree dir was created.
-    assert not (repo / ".build-loop" / "worktrees").exists()
+    assert not (repo.parent / "worktrees/managed/build-loop").exists()

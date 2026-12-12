@@ -6,8 +6,8 @@
 Constants
 ---------
 CANONICAL_WORKTREE_ROOT : str
-    Relative path (from repo root) where all build-loop worktrees live.
-    Value: ".build-loop/worktrees"
+    Relative path (from project root) where all build-loop worktrees live.
+    Value: "worktrees/managed/build-loop"
 
 WORKTREE_BRANCH_PREFIX : str
     Required prefix for all build-loop worktree branches.
@@ -16,7 +16,7 @@ WORKTREE_BRANCH_PREFIX : str
 Public API
 ----------
 assert_worktree_path(workdir, target_path)
-    Raise ValueError if target_path is not under <workdir>/.build-loop/worktrees/.
+    Raise ValueError if target_path is not under the selected Build Loop root.
 
 canonical_worktree_path(workdir, slug) -> Path
     Return the canonical worktree path for the given slug.
@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -43,7 +44,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-CANONICAL_WORKTREE_ROOT = ".build-loop/worktrees"
+CANONICAL_WORKTREE_ROOT = "worktrees/managed/build-loop"
 WORKTREE_BRANCH_PREFIX = "bl/"
 
 
@@ -55,26 +56,78 @@ def _sanitize_slug(slug: str) -> str:
     return slug.strip("-")
 
 
-def assert_worktree_path(workdir: Path, target_path: str) -> None:
-    """Raise ValueError if target_path is not under <workdir>/.build-loop/worktrees/.
+def primary_checkout(workdir: Path) -> Path:
+    """Resolve linked checkout callers through Git, never through a path prefix."""
+    workdir = workdir.resolve()
+    if not (workdir / ".git").is_file():
+        return workdir
+    paths = subprocess.check_output(
+        ["git", "-C", str(workdir), "worktree", "list", "--porcelain", "-z"]
+    )
+    return Path(os.fsdecode(paths.split(b"\0", 1)[0].removeprefix(b"worktree "))).resolve()
 
-    This prevents worktrees from being created in sibling folders, .claude/worktrees,
-    or any other location outside the canonical root.
-    """
-    canonical_root = (workdir / CANONICAL_WORKTREE_ROOT).resolve()
-    resolved = Path(target_path).resolve()
+
+def project_root(main: Path) -> Path:
+    return main.parent if main.name == "repo" else main
+
+
+def managed_roots(workdir: Path) -> tuple[Path, ...]:
+    """Only physical Build Loop containers qualify for unattended checks."""
+    main = primary_checkout(workdir)
+    roots = (project_root(main) / CANONICAL_WORKTREE_ROOT, main / ".build-loop/worktrees")
+    return tuple(root for root in roots if root.resolve() == root)
+
+
+def managed_checkout(workdir: Path, raw: Any) -> Path | None:
+    """Resolve recorded paths without granting ownership to aliases or nested paths."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
     try:
-        resolved.relative_to(canonical_root)
-    except ValueError:
-        raise ValueError(
-            f"worktree path {resolved} is not under canonical root {canonical_root}; "
-            f"all build-loop worktrees must live under {CANONICAL_WORKTREE_ROOT}"
-        )
+        path = workdir / Path(raw).expanduser()
+        if not path.is_symlink() and path.resolve().parent in managed_roots(workdir):
+            return path.resolve()
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def creation_root(workdir: Path) -> Path:
+    main = primary_checkout(workdir)
+    override = os.environ.get("BUILD_LOOP_WORKTREE_ROOT")
+    if override:
+        return Path(os.path.abspath(main / Path(override).expanduser()))
+    return project_root(main) / CANONICAL_WORKTREE_ROOT
+
+
+def assert_worktree_path(workdir: Path, target_path: str) -> None:
+    root = creation_root(workdir)
+    target = Path(target_path)
+    if root.resolve() != root or target.is_symlink() or target.resolve().parent != root:
+        raise ValueError(f"worktree path {target} must be a direct child of physical canonical root {root}")
+    main = primary_checkout(workdir)
+    if root == main or ".git" in root.parts:
+        raise ValueError("choose a worktree directory separate from the checkout and Git metadata")
 
 
 def canonical_worktree_path(workdir: Path, slug: str) -> Path:
-    """Return <workdir>/.build-loop/worktrees/<sanitized-slug>."""
-    return workdir / CANONICAL_WORKTREE_ROOT / _sanitize_slug(slug)
+    return creation_root(workdir) / _sanitize_slug(slug)
+
+
+def _prepare_container(main: Path, path: Path) -> None:
+    root = path.parent
+    if main in root.parents:
+        # A new project container can be shared with other tools. Never hide
+        # pre-existing source files by dropping a wildcard into an existing folder.
+        container = main / "worktrees" if root == main / CANONICAL_WORKTREE_ROOT else root
+        if container.exists():
+            container = root
+        if not container.exists():
+            container.mkdir(parents=True)
+            with (container / ".gitignore").open("x") as ignore:
+                ignore.write("*\n")
+        if subprocess.run(["git", "check-ignore", "-q", str(path)], cwd=main).returncode:
+            raise ValueError("choose an ignored worktree folder or set BUILD_LOOP_WORKTREE_ROOT")
+    root.mkdir(parents=True, exist_ok=True)
 
 
 def canonical_branch_name(slug: str, chunk: str | None = None) -> str:
@@ -132,8 +185,14 @@ def create_guarded_worktree(
         created : bool  — True if git worktree add succeeded
         error   : str | None — Git or goal-recording failure, else None
     """
-    wt_path = canonical_worktree_path(workdir, slug)
     wt_branch = branch or canonical_branch_name(slug, chunk)
+    try:
+        if not ((workdir / ".git").is_file() or (workdir / ".git/HEAD").is_file()):
+            raise ValueError("provide a Git checkout root as workdir")
+        main = primary_checkout(workdir)
+        wt_path = canonical_worktree_path(main, slug)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return {"path": "", "branch": wt_branch, "created": False, "error": str(exc)}
 
     goal_recorded = False
     if success_criteria is not None or goal_source is not None or run_id is not None:
@@ -150,24 +209,25 @@ def create_guarded_worktree(
     # Guard: ensure path is under canonical root (should always pass here, but
     # be defensive in case caller passed an explicit branch that altered path).
     try:
-        assert_worktree_path(workdir, str(wt_path))
-    except ValueError as exc:
+        assert_worktree_path(main, str(wt_path))
+        document = not wt_path.parent.exists() or wt_path.parent in managed_roots(main)
+        _prepare_container(main, wt_path)
+    except (OSError, ValueError) as exc:
         return {"path": str(wt_path), "branch": wt_branch, "created": False, "error": str(exc)}
 
-    # Ensure the parent directory exists.
-    wt_path.parent.mkdir(parents=True, exist_ok=True)
-    template = Path(__file__).resolve().parent.parent / "templates/worktrees-README.md"
-    try:
-        content = template.read_text(encoding="utf-8").replace(
-            "{{repository}}", str(workdir.resolve())
-        ).replace("{{repository_command}}", shlex.quote(str(workdir.resolve())))
-        with (wt_path.parent / "README.md").open("x", encoding="utf-8") as readme:
-            readme.write(content)
-    except FileExistsError:
-        pass  # Preserve user documentation, including concurrent creation.
-    except OSError as exc:
-        return {"path": str(wt_path), "branch": wt_branch, "created": False,
-                "error": f"could not document worktree directory: {exc}"}
+    if document:
+        template = Path(__file__).resolve().parent.parent / "templates/worktrees-README.md"
+        try:
+            content = template.read_text(encoding="utf-8").replace(
+                "{{repository}}", str(main)
+            ).replace("{{repository_command}}", shlex.quote(str(main)))
+            with (wt_path.parent / "README.md").open("x", encoding="utf-8") as readme:
+                readme.write(content)
+        except FileExistsError:
+            pass  # Preserve user documentation, including concurrent creation.
+        except OSError as exc:
+            return {"path": str(wt_path), "branch": wt_branch, "created": False,
+                    "error": f"could not document worktree directory: {exc}"}
 
     result = subprocess.run(
         ["git", "worktree", "add", "-b", wt_branch, str(wt_path), base],
@@ -195,7 +255,6 @@ def create_guarded_worktree(
         # Import here to avoid circular dependency issues and keep this module stdlib-only
         # at the import level (log_decision is also stdlib-only).
         import importlib.util
-        import os
 
         # Resolve log_decision relative to this script's directory.
         here = Path(__file__).parent

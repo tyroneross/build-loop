@@ -335,23 +335,10 @@ def _matching_terminal_evidence(state: dict, run_id: str, source: str) -> list[s
     return evidence
 
 
-def _managed_worktree_path(workdir: Path, raw_path: Any) -> Path | None:
-    """Resolve a referenced run worktree only inside Build Loop's managed root."""
-    if not isinstance(raw_path, str) or not raw_path.strip():
-        return None
-    try:
-        managed_root = (workdir / ".build-loop" / "worktrees").resolve()
-        candidate = Path(raw_path).expanduser()
-        if not candidate.is_absolute():
-            candidate = workdir / candidate
-        candidate = candidate.resolve(strict=False)
-    except (OSError, RuntimeError):
-        return None
-    try:
-        relative = candidate.relative_to(managed_root)
-    except ValueError:
-        return None
-    return candidate if relative.parts else None
+try:
+    from worktree_guard import managed_checkout as _managed_worktree_path
+except ImportError:
+    from scripts.worktree_guard import managed_checkout as _managed_worktree_path
 
 
 def _worktree_is_dead(path: Path) -> bool:

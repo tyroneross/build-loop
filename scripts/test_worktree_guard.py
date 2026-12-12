@@ -48,7 +48,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def test_assert_worktree_path_accepts_canonical(tmp_path: Path) -> None:
-    valid = str(tmp_path / ".build-loop" / "worktrees" / "my-slug")
+    valid = str(tmp_path / "worktrees/managed/build-loop" / "my-slug")
     # Should not raise
     worktree_guard.assert_worktree_path(tmp_path, valid)
 
@@ -67,7 +67,7 @@ def test_assert_worktree_path_rejects_claude_worktrees(tmp_path: Path) -> None:
 
 def test_assert_worktree_path_rejects_parent_escape(tmp_path: Path) -> None:
     # Path traversal attempt
-    bad = str(tmp_path / ".build-loop" / "worktrees" / ".." / ".." / "escaped")
+    bad = str(tmp_path / "worktrees/managed/build-loop" / ".." / ".." / "escaped")
     with pytest.raises(ValueError, match="canonical root"):
         worktree_guard.assert_worktree_path(tmp_path, bad)
 
@@ -116,7 +116,7 @@ def test_canonical_branch_name_strips_leading_trailing_dashes() -> None:
 
 def test_canonical_worktree_path(tmp_path: Path) -> None:
     p = worktree_guard.canonical_worktree_path(tmp_path, "my-slug")
-    assert p == tmp_path / ".build-loop" / "worktrees" / "my-slug"
+    assert p == tmp_path / "worktrees/managed/build-loop" / "my-slug"
 
 
 def test_canonical_worktree_path_sanitizes_slug(tmp_path: Path) -> None:
@@ -138,10 +138,10 @@ def test_create_guarded_worktree_creates_under_canonical_root(tmp_path: Path) ->
     assert result["created"] is True
     assert result["branch"].startswith("bl/")
 
-    # Worktree directory must exist under .build-loop/worktrees/
+    # Worktree directory must exist under worktrees/managed/build-loop/
     wt_path = Path(result["path"])
     assert wt_path.exists()
-    assert ".build-loop/worktrees/" in str(wt_path)
+    assert "worktrees/managed/build-loop/" in str(wt_path)
     readme = (wt_path.parent / "README.md").read_text()
     assert str(tmp_path.resolve()) in readme
     assert "{{repository" not in readme
@@ -152,6 +152,7 @@ def test_create_guarded_worktree_preserves_existing_container_readme(tmp_path: P
     _init_git_repo(tmp_path)
     parent = tmp_path / worktree_guard.CANONICAL_WORKTREE_ROOT
     parent.mkdir(parents=True)
+    (parent / ".gitignore").write_text("*\n")
     readme = parent / "README.md"
     readme.write_text("User-owned workspace notes\n")
     result = worktree_guard.create_guarded_worktree(tmp_path, "another", record=False)
@@ -240,7 +241,7 @@ def workdir(tmp_path: Path) -> Path:
 def test_log_created_ref_appends(workdir: Path) -> None:
     payload = {
         "kind": "worktree",
-        "path": "/repo/.build-loop/worktrees/my-slug",
+        "path": "/repo/worktrees/managed/build-loop/my-slug",
         "branch": "bl/my-slug",
     }
     entry = log_decision.log_created_ref(workdir, payload)
@@ -409,3 +410,86 @@ def test_worktree_readme_dependency_survives_plugin_cache_copy(tmp_path: Path) -
     result = packaged["create_guarded_worktree"](repo, "installed", record=False)
     assert result["created"], result["error"]
     assert (Path(result["path"]).parent / "README.md").is_file()
+
+
+def test_project_repo_and_linked_callers_share_one_container(tmp_path: Path) -> None:
+    repo = tmp_path / "spaced project" / "repo"
+    _init_git_repo(repo)
+    first = worktree_guard.create_guarded_worktree(repo, "first", record=False)
+    assert first["created"], first["error"]
+    root = repo.parent / "worktrees/managed/build-loop"
+    assert Path(first["path"]) == root / "first"
+    subprocess.run(["git", "-C", str(root / "first"), "commit", "--allow-empty", "-m", "unique"], check=True)
+    second = worktree_guard.create_guarded_worktree(root / "first", "second", base="HEAD", record=False)
+    heads = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "bl/first", "bl/second", "main"]).splitlines()
+    assert heads[0] == heads[1] != heads[2]
+    assert second["created"], second["error"]
+    assert Path(second["path"]) == root / "second"
+    assert not (repo / "worktrees").exists()
+
+
+def test_explicit_root_does_not_expand_cleanup(tmp_path: Path, monkeypatch) -> None:
+    main = tmp_path / "flat"
+    _init_git_repo(main)
+    root = tmp_path / "custom folder"
+    root.mkdir()
+    monkeypatch.setenv("BUILD_LOOP_WORKTREE_ROOT", str(root))
+    result = worktree_guard.create_guarded_worktree(main, "custom", record=False)
+    assert result["created"], result["error"]
+    assert Path(result["path"]) == root / "custom"
+    assert root not in worktree_guard.managed_roots(main)
+    assert not (root / "README.md").exists()
+
+
+def test_existing_source_is_never_masked(tmp_path: Path, monkeypatch) -> None:
+    _init_git_repo(tmp_path)
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "file.py").touch()
+    monkeypatch.setenv("BUILD_LOOP_WORKTREE_ROOT", "source")
+    result = worktree_guard.create_guarded_worktree(tmp_path, "unsafe", record=False)
+    assert not result["created"]
+    assert list(source.iterdir()) == [source / "file.py"]
+
+
+def test_default_root_rejects_redirect_and_ignores_no_existing_files(tmp_path: Path) -> None:
+    _init_git_repo(tmp_path)
+    destination = tmp_path / "redirect"
+    destination.mkdir()
+    (tmp_path / "worktrees").symlink_to(destination)
+    result = worktree_guard.create_guarded_worktree(tmp_path, "unsafe", record=False)
+    assert not result["created"]
+    assert not list(destination.iterdir())
+    assert tmp_path / "worktrees/managed/build-loop" not in worktree_guard.managed_roots(tmp_path)
+
+
+def test_cross_tool_project_identity_and_registration(tmp_path: Path) -> None:
+    import run_status
+    import resume_resolver
+    import task_queue_client
+    repo = tmp_path / "alpha" / "repo"
+    _init_git_repo(repo)
+    result = worktree_guard.create_guarded_worktree(repo, "active", record=False)
+    linked = result["path"]
+    assert run_status._managed_worktree(repo, linked) == Path(linked)
+    assert resume_resolver._managed_worktree_path(repo, linked) == Path(linked)
+    assert task_queue_client.same_repo(str(repo), linked)
+    assert task_queue_client.same_repo("alpha", linked)
+    assert not task_queue_client.same_repo("beta", linked)
+    subdir = repo / "scripts"
+    subdir.mkdir()
+    assert not worktree_guard.create_guarded_worktree(subdir, "no", record=False)["created"]
+    assert not list(subdir.iterdir())
+
+
+def test_plugin_cache_skips_peer_checkouts(tmp_path: Path) -> None:
+    import sync_plugin_cache
+    source = tmp_path / "worktrees" / "self"
+    peers = source / "worktrees/managed/build-loop/peer"
+    peers.mkdir(parents=True)
+    (peers / "private").write_text("peer")
+    (source / "plugin").touch()
+    cache = tmp_path / "cache"
+    assert sync_plugin_cache.sync_full_tree(source, cache, dry_run=False) == 1
+    assert (cache / "plugin").is_file()
+    assert not (cache / "worktrees").exists()

@@ -49,7 +49,7 @@ EXCLUDE_DIRS = {
     # multiple bumps.
     ".ibr", ".navgator", ".spectra", ".bookmark", ".episodic", ".procedural",
     ".in_use", ".pytest_cache", ".claude-code-debugger", ".localsmartz",
-    ".ci-rally-apps",
+    ".ci-rally-apps", "worktrees",
 }
 HOOK_NAMES = ("post-commit", "post-merge", "post-checkout", "post-rewrite")
 HOOK_MARKER = "# --- BEGIN build-loop plugin-cache-sync ---"
@@ -184,9 +184,12 @@ def _ensure_not_overlapping_source(source: Path, cache: Path) -> None:
 
 
 def sync_full_tree(source: Path, cache: Path, dry_run: bool) -> int:
-    files = [p for p in source.rglob('*') if p.is_file() and not any(part in EXCLUDE_DIRS for part in p.parts)]
+    count = 0
+    for folder, dirs, files in os.walk(source):
+        dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
+        count += len(set(files) - ignore_dirty_tree(folder, files))
     if dry_run:
-        return len(files)
+        return count
     _ensure_not_overlapping_source(source, cache)
     parent = cache.parent
     parent.mkdir(parents=True, exist_ok=True)
@@ -220,7 +223,7 @@ def sync_full_tree(source: Path, cache: Path, dry_run: bool) -> int:
     finally:
         if tmp.exists():
             shutil.rmtree(tmp)
-    return len(files)
+    return count
 
 
 def sync_targeted_files(source: Path, cache: Path, files: list[str], dry_run: bool) -> tuple[int, list[str]]:

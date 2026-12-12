@@ -189,7 +189,7 @@ def test_guard_cli_reports_retained_worktree_when_goal_write_fails(repo, capsys,
     assert worktree_guard.main(args)==1
     captured=capsys.readouterr()
     assert 'goal recording failed' in captured.out+captured.err
-    assert (repo/'.build-loop/worktrees/partial').exists()
+    assert (repo/'worktrees/managed/build-loop/partial').exists()
 
 
 def test_empty_ledger_reports_missing_run_without_traceback(repo):

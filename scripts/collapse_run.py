@@ -57,9 +57,9 @@ except ImportError:  # package import
     from scripts.rally_point import backend_adapter as rally_backend
 
 try:
-    import worktree_inventory
+    import worktree_guard, worktree_inventory
 except ImportError:  # package import
-    from scripts import worktree_inventory  # type: ignore
+    from scripts import worktree_guard, worktree_inventory  # type: ignore
 
 
 STATE_REL = Path(".build-loop") / "state.json"
@@ -784,7 +784,7 @@ def _default_close_criteria(
 ) -> list[str]:
     criteria = [f"{branch} is merged into {merge_target}"]
     if kind == "worktree":
-        criteria.append("worktree folder is removed from .build-loop/worktrees")
+        criteria.append("owned worktree folder is removed")
     if review_hold:
         criteria.append("human review disposition is recorded before branch deletion")
     else:
@@ -1210,9 +1210,7 @@ def _project_ref_state(
 def _approved_run_worktree_path(workdir: Path, path: str | None) -> bool:
     if not path:
         return True
-    root = (workdir / ".build-loop" / "worktrees").resolve()
-    candidate = Path(path).resolve()
-    return candidate == root or root in candidate.parents
+    return worktree_guard.managed_checkout(workdir, path) is not None
 
 
 def _verified_receipt_bundle(
@@ -1911,7 +1909,7 @@ def collapse(
             continue
 
         if require_run_root and not _approved_run_worktree_path(workdir, path):
-            reason = f"worktree path is outside .build-loop/worktrees: {path}"
+            reason = f"worktree path is outside .build-loop/worktrees and the project Build Loop container: {path}"
             result["errors"].append(reason)
             result["retained"].append(
                 {"branch": ref_branch, "path": path, "reason": reason}
@@ -2111,7 +2109,7 @@ def collapse(
                 continue
 
         if require_run_root and not _approved_run_worktree_path(workdir, path):
-            reason = f"worktree path moved outside .build-loop/worktrees: {path}"
+            reason = f"worktree path moved outside .build-loop/worktrees and the project Build Loop container: {path}"
             result["errors"].append(reason)
             _upsert_receipt_ref(receipt, ref, status="error", reason=reason)
             _write_receipt(receipt_path, receipt)
@@ -2397,7 +2395,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--require-run-root",
         action="store_true",
-        help="Require worktree paths under .build-loop/worktrees (background/reaper safety)",
+        help="Require worktree paths inside a managed Build Loop container (background/reaper safety)",
     )
     parser.add_argument(
         "--release-source",

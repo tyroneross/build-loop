@@ -89,6 +89,16 @@ def canonical_repo(repo: str | None) -> str:
     r = (repo or "").strip().rstrip("/")
     if not r:
         return ""
+    path = Path(r)
+    if path.is_absolute() and (path / ".git").is_file():
+        try:
+            from worktree_guard import primary_checkout
+        except ImportError:
+            from scripts.worktree_guard import primary_checkout
+        try:
+            return str(primary_checkout(path)).casefold()
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return r.casefold()
     # Fold only when the worktree directory is the LAST component; a deeper path
     # (a nested repo or submodule inside a worktree) keeps its own identity.
     for marker in _WORKTREE_MARKERS:
@@ -104,7 +114,10 @@ def canonical_repo(repo: str | None) -> str:
 
 def repo_key(repo: str | None) -> str:
     """The repo's directory name (used only when one side is a bare name)."""
-    return canonical_repo(repo).rsplit("/", 1)[-1]
+    canonical = canonical_repo(repo)
+    if canonical.endswith("/repo"):
+        return Path(canonical).parent.name
+    return canonical.rsplit("/", 1)[-1]
 
 
 def same_repo(a: str | None, b: str | None) -> bool:

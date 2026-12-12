@@ -686,7 +686,7 @@ def _materialize_branch_ledger(
             "close_criteria": [
                 f"{branch} is merged into main",
                 *(
-                    ["worktree folder is removed from .build-loop/worktrees"]
+                    ["owned worktree folder is removed"]
                     if path
                     else []
                 ),

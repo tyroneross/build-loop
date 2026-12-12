@@ -40,7 +40,7 @@ API
     absent (collision-guarded), or preserves the existing id and refreshes
     ``current_session_id`` on resume. When ``provision_worktree=True`` and
     this is a FRESH generate, also creates a dedicated git worktree under
-    ``.build-loop/worktrees/run-<short>/`` on branch ``bl/run-<short>`` and
+    ``worktrees/managed/build-loop/run-<short>/`` on branch ``bl/run-<short>`` and
     records the path in ``state.execution.run_worktree_path``. On resume,
     the existing worktree path is preserved without re-creating. Raises
     :class:`RunWorktreeProvisionError` when provisioning is requested but
@@ -256,7 +256,7 @@ def _provision_run_worktree(
     build_loop_id: str,
     base: str,
 ) -> tuple[str, str]:
-    """Create a guarded run worktree at ``.build-loop/worktrees/run-<short>/``.
+    """Create a guarded run worktree at ``worktrees/managed/build-loop/run-<short>/``.
 
     Returns ``(absolute_path, branch_name)``. Raises
     :class:`RunWorktreeProvisionError` on any failure — the run MUST abort
@@ -302,7 +302,7 @@ def _provision_run_worktree(
         purpose=f"build-loop run-entry isolation for {build_loop_id}",
         close_criteria=[
             f"{branch} is merged into {base} (or surfaced for operator)",
-            "worktree folder is removed from .build-loop/worktrees",
+            "owned worktree folder is removed",
             f"build_loop_id {build_loop_id} run reached closeout",
         ],
     )
@@ -383,7 +383,7 @@ def generate_or_resume(
     ``docs/SPEC-run-worktree-isolation.md``.
 
     When ``provision_worktree=True``:
-      - Fresh-generate: create ``.build-loop/worktrees/run-<short>/`` on
+      - Fresh-generate: create ``worktrees/managed/build-loop/run-<short>/`` on
         ``bl/run-<short>`` off ``base`` (default ``main``); persist the
         absolute path to ``state.execution.run_worktree_path`` and the
         branch to ``state.execution.run_worktree_branch``. Raises

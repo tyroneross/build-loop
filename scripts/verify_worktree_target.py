@@ -13,7 +13,7 @@ provision the worktree against the SESSION repo instead of the intended one
 This script turns that doc-only workaround into a preflight CHECK: given the
 intended repo and the actual worktree/cwd the agent is running in, assert
 both resolve to the SAME git repository, and on mismatch emit the exact
-`git worktree add` command to self-correct in the intended repo.
+`worktree_guard.py` command to self-correct in the intended repo.
 
 Key subtlety
 ------------
@@ -37,7 +37,7 @@ decide_match(intended, actual) -> (bool, str)
     "same repo" decision per the identity dicts above; returns (match, reason).
 
 build_provision_cmd(intended_toplevel, slug) -> str
-    The `git worktree add` command to provision a correct worktree of the
+    The `worktree_guard.py` command to provision a correct worktree of the
     intended repo, using worktree_guard's canonical path/branch helpers.
 
 CLI
@@ -167,21 +167,11 @@ def _derive_slug(intended_toplevel: str) -> str:
 
 
 def build_provision_cmd(intended_toplevel: str, slug: str) -> str:
-    """The exact `git worktree add` command to provision the INTENDED repo.
-
-    DRY: reuses worktree_guard's canonical path/branch helpers so a
-    self-corrected worktree lands in the same canonical location any other
-    build-loop-provisioned worktree would.
-    """
-    wt_path = worktree_guard.canonical_worktree_path(Path(intended_toplevel), slug)
-    branch = worktree_guard.canonical_branch_name(slug)
-    # The orchestrator executes this command verbatim, so every interpolated
-    # path/branch must be shell-safe (a repo path with a space would otherwise
-    # break the command).
-    return (
-        f"git -C {shlex.quote(intended_toplevel)} "
-        f"worktree add {shlex.quote(str(wt_path))} -b {shlex.quote(branch)}"
-    )
+    """Use the same guarded creation path as normal provisioning."""
+    return shlex.join([
+        sys.executable, str(Path(worktree_guard.__file__).resolve()),
+        "--workdir", intended_toplevel, "--slug", slug, "--base", "HEAD",
+    ])
 
 
 def verify(intended_workdir: str, actual_workdir: str, slug: str | None) -> dict[str, Any]:

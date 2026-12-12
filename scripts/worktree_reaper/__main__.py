@@ -41,7 +41,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--workdir",
         default=".",
-        help="Repository root containing .build-loop/worktrees (default: .)",
+        help="Repository root for current and legacy Build Loop checkouts (default: .)",
     )
     parser.add_argument(
         "--min-age-hours",

@@ -8,7 +8,7 @@ This directory holds temporary Git checkouts for work on:
 
 Build Loop uses separate checkouts so agents can work on independent tasks without editing the same working files. Each child directory is a working checkout, usually on its own branch. Git history and refs are shared with the original repository; working files are separate. This is development workspace, not another installed copy of the application.
 
-Git worktrees are a standard Git feature. The container name is a local convention. Build Loop's current helper creates them under `<repository>/.build-loop/worktrees/`. A sibling `<repository>.worktrees/` directory comes from manual or older setup; use the current helper for new work.
+Git worktrees are a standard Git feature. The container name is a local convention. Build Loop uses `<project>/worktrees/managed/build-loop/`. The project is the checkout or its parent when the checkout is named `repo`. Set `BUILD_LOOP_WORKTREE_ROOT` only for an explicit location. Background cleanup excludes custom locations. A sibling `<repository>.worktrees/` directory comes from manual or older setup; use the current helper for new work.
 
 ## For users
 
