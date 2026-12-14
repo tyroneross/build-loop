@@ -28,6 +28,7 @@
 
 mod cli;
 mod hook_trust;
+mod post_edit_arch;
 mod pre_edit;
 mod pre_bash;
 mod rally_restore;
@@ -172,6 +173,13 @@ fn main() {
             std::process::exit(bl_contract::FALLBACK_EXIT);
         };
         pre_bash::main(started, &root);
+    }
+    if args == ["hook", "post-edit-architecture"] {
+        let Some(root) = plugin_root("hooks/pre-edit-architecture.sh") else {
+            std::process::exit(bl_contract::FALLBACK_EXIT);
+        };
+        let code = std::panic::catch_unwind(|| post_edit_arch::run(&root)).unwrap_or(0);
+        std::process::exit(code);
     }
     if args != ["hook", "pre-edit"] {
         std::process::exit(bl_contract::FALLBACK_EXIT);

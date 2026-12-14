@@ -75,6 +75,10 @@ DEFAULT_DEST = REPO / "bin" / "native"
 MIRRORED = (
     "hooks/_bounded_hook.sh",
     "hooks/pre-edit-rally-point.sh",
+    # bl hook post-edit-architecture: the script it mirrors and its detached
+    # Python runner (kept as the delegated branch).
+    "hooks/pre-edit-architecture.sh",
+    "hooks/_arch_pre_edit_bg.py",
     "scripts/hook_payload.py",
     "scripts/rally_point/actor_identity.py",
     "scripts/rally_point/backend_adapter.py",
