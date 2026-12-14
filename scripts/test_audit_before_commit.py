@@ -170,6 +170,16 @@ class RecordRunsJudgeEntryMembershipTests(unittest.TestCase):
         self.assertEqual(len(runs), 1)
         self.assertTrue(runs[0]["run_id"].startswith("hook_"))
 
+    def test_hook_stub_is_marked_not_scored(self) -> None:
+        """A hook-only stub records a commit, not a verdict: kind marker, unknown outcome, ISO date."""
+        self._write_state([])
+        abc._record_runs_judge_entry(self.root, "aaa0000", "packet_emitted", "x")
+        stub = self._read_runs()[0]
+        self.assertEqual(stub["kind"], "hook-only")
+        self.assertEqual(stub["outcome"], "unknown")
+        self.assertEqual(stub["goal"], "(hook-only commit; no orchestrator run)")
+        self.assertRegex(stub["date"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
     def test_missing_state_is_noop(self) -> None:
         """Fail-soft: no state.json → returns without raising, writes nothing."""
         empty = Path(self._tmp.name) / "nostate"

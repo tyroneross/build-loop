@@ -56,6 +56,7 @@ from validators import (  # type: ignore  # noqa: E402
     load_judge_decisions,
     load_security_findings,
     review_completeness_error,
+    normalize_entry_values,
     validate_entry,
 )
 
@@ -441,6 +442,7 @@ def main(argv: list[str] | None = None) -> int:
         args, run_id, date, files_touched, active, diagnostic_commands, payloads,
     )
 
+    normalize_entry_values(entry)
     try:
         validate_entry(entry)
     except ValueError as e:

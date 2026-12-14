@@ -338,3 +338,33 @@ def test_wide_wave_host_load_is_attached_to_the_run_record(tmp_path, monkeypatch
     monkeypatch.setattr(ar, "validate_entry", None)
     record = ar.build_record(args, tmp_path)
     assert record["host_load"]["peak_cpu_percent"] == 71.0
+
+
+def test_normalize_entry_values_every_legacy_shape():
+    from write_run_entry.validators import normalize_entry_values, normalize_date, normalize_outcome
+
+    for raw, want in [("pass", "pass"), ("done", "pass"), ("complete", "pass"), ("completed", "pass"),
+                      ("partial", "partial"), ("fail", "fail"), ("failed", "fail"),
+                      ({"status": "done"}, "pass"), (None, "unknown"), ("pending", "unknown")]:
+        assert normalize_outcome(raw) == want, raw
+    assert normalize_date("20261205T101500Z") == "2026-12-05T10:15:00Z"
+    assert normalize_date("2026-12-13T19:34:06Z") == "2026-12-13T19:34:06Z"
+    assert normalize_date("2026-12-13T21:34:06.5+02:00") == "2026-12-13T19:34:06Z"
+    assert normalize_date(None) is None and normalize_date("tomorrow") == "tomorrow"
+
+    entry = {"outcome": "diagnostic milestone complete", "date": "20261205T101500Z",
+             "phases": {"plan": "completed", "learn": {"status": "done", "note": "x"}, "review": "accruing"}}
+    normalize_entry_values(entry)
+    assert entry["outcome"] == "unknown" and entry["outcome_raw"] == "diagnostic milestone complete"
+    assert entry["date"] == "2026-12-05T10:15:00Z"
+    assert entry["phases"] == {"plan": "pass", "learn": {"status": "pass", "note": "x"}, "review": "unknown"}
+    clean = {"outcome": "done"}
+    normalize_entry_values(clean)
+    assert clean == {"outcome": "pass"}  # no outcome_raw for a recognised value
+
+
+def test_append_run_normalises_extra_json_status(tmp_path):
+    _run(tmp_path, "--run-id", "rn", "--outcome", "done",
+         "--phase", "learn:completed", "--extra-json", '{"outcome": "done"}')
+    rec = _state(tmp_path)["runs"][0]
+    assert rec["outcome"] == "pass" and rec["phases"]["learn"] == {"status": "pass"}

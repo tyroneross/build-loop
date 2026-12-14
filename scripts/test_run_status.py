@@ -232,3 +232,37 @@ def test_telemetry_refuses_symlinked_directory(tmp_path: Path):
     else:
         raise AssertionError("symlinked telemetry directory must be refused")
     assert not (outside / "run-status.jsonl").exists()
+
+
+def test_ledger_summary_tolerates_every_legacy_shape():
+    stub = {"run_id": "hook_1", "goal": "(hook-only commit; no orchestrator run)", "outcome": "partial"}
+    new_stub = {"run_id": "hook_2", "kind": "hook-only", "goal": "g", "outcome": "unknown"}
+    state = {"runs": [
+        stub, new_stub, "not-a-dict",
+        {"run_id": "a", "date": "2026-12-13T19:34:06Z", "outcome": "pass",
+         "phases": {"learn": "complete"}, "harness": {"checks_executed": [{"cmd": "pytest"}]}},
+        {"run_id": "b", "date": "20261205T101500Z", "outcome": "done", "phases": {"learn": {"status": "done"}}},
+        {"run_id": "c", "date": "2026-11-02T00:00:00Z", "outcome": "partial", "phases": {}},
+        {"run_id": "d", "date": "2026-11-03T00:00:00+00:00", "outcome": "fail"},
+        {"run_id": "e", "date": None, "outcome": None},
+        {"run_id": "f", "date": "2026-11-04T00:00:00Z", "outcome": "diagnostic milestone complete"},
+    ]}
+
+    summary = run_status.summarize_ledger(state)
+
+    assert (summary["total_entries"], summary["hook_only"], summary["real_runs"]) == (8, 2, 6)
+    assert summary["outcomes"] == {"pass": 2, "partial": 1, "fail": 1, "unknown": 2}
+    assert summary["pass_rate"] == round(2 / 6, 4)
+    assert summary["pass_rate_by_month"]["2026-12"] == {"runs": 2, "pass": 2, "pass_rate": 1.0}
+    assert summary["pass_rate_by_month"]["2026-11"]["runs"] == 3
+    assert summary["pass_rate_by_month"]["unknown"]["runs"] == 1
+    assert summary["real_runs_with_learn_status"] == 2
+    assert summary["real_runs_with_checks_executed"] == 1
+    assert run_status.summarize_ledger({})["pass_rate"] is None
+
+
+def test_ledger_summary_cli_reads_state_without_a_run_id(tmp_path: Path, capsys, monkeypatch):
+    _write_state(tmp_path, {"runs": [{"run_id": "a", "outcome": "pass", "date": "2026-12-01T00:00:00Z"}]})
+    monkeypatch.setattr("sys.argv", ["run_status.py", "--ledger-summary", "--workdir", str(tmp_path)])
+    assert run_status.main() == 0
+    assert json.loads(capsys.readouterr().out)["real_runs"] == 1

@@ -14,9 +14,17 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from write_run_entry.validators import (  # noqa: E402
+    HOOK_ONLY_GOAL,
+    normalize_date,
+    normalize_outcome,
+)
 
 SCHEMA = "build-loop.run-status.v1"
 TELEMETRY_SCHEMA = "build-loop.run-status-observation.v1"
@@ -347,9 +355,62 @@ def _append_telemetry(workdir: Path, envelope: dict[str, Any]) -> Path:
     return path
 
 
+def _rate(passed: int, total: int) -> float | None:
+    return round(passed / total, 4) if total else None
+
+
+def summarize_ledger(state: Any) -> dict[str, Any]:
+    """Read-only effectiveness summary of ``state["runs"]``.
+
+    Hook-only stubs (``kind == "hook-only"`` or the legacy stub goal) are counted
+    apart: they record a commit, not a verdict, so they stay out of the pass rate.
+    Legacy outcome and date shapes are normalised on read with the writer's own
+    functions, so old and new entries land in the same buckets.
+    """
+    runs = state.get("runs") if isinstance(state, dict) else None
+    rows = [r for r in (runs if isinstance(runs, list) else []) if isinstance(r, dict)]
+    hook_only = [r for r in rows if r.get("kind") == "hook-only" or r.get("goal") == HOOK_ONLY_GOAL]
+    stub_ids = {id(r) for r in hook_only}
+    real = [r for r in rows if id(r) not in stub_ids]
+    outcomes = {"pass": 0, "partial": 0, "fail": 0, "unknown": 0}
+    months: dict[str, dict[str, Any]] = {}
+    learn = checks = 0
+    for row in real:
+        outcome = normalize_outcome(row.get("outcome"))
+        outcomes[outcome] += 1
+        date = normalize_date(row.get("date"))
+        month = date[:7] if isinstance(date, str) and len(date) >= 7 and date[4] == "-" else "unknown"
+        bucket = months.setdefault(month, {"runs": 0, "pass": 0})
+        bucket["runs"] += 1
+        bucket["pass"] += outcome == "pass"
+        phases = row.get("phases")
+        entry = phases.get("learn") if isinstance(phases, dict) else None
+        status = entry.get("status") if isinstance(entry, dict) else entry
+        learn += isinstance(status, str) and bool(status.strip())
+        harness = row.get("harness")
+        checks += isinstance(harness, dict) and bool(harness.get("checks_executed"))
+    for bucket in months.values():
+        bucket["pass_rate"] = _rate(bucket["pass"], bucket["runs"])
+    return {
+        "total_entries": len(rows),
+        "hook_only": len(hook_only),
+        "real_runs": len(real),
+        "outcomes": outcomes,
+        "pass_rate": _rate(outcomes["pass"], len(real)),
+        "pass_rate_by_month": dict(sorted(months.items())),
+        "real_runs_with_learn_status": learn,
+        "real_runs_with_checks_executed": checks,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run_id", help="exact Build Loop run id")
+    parser.add_argument("run_id", nargs="?", help="exact Build Loop run id")
+    parser.add_argument(
+        "--ledger-summary",
+        action="store_true",
+        help="print an effectiveness summary of state.json runs[] instead of inspecting one run",
+    )
     parser.add_argument("--workdir", default=".", help="repository root")
     parser.add_argument("--staleness-minutes", type=int, default=5)
     parser.add_argument(
@@ -361,6 +422,15 @@ def main() -> int:
     if args.staleness_minutes < 1:
         parser.error("--staleness-minutes must be positive")
     workdir = Path(args.workdir).resolve()
+    if args.ledger_summary:
+        try:
+            state = json.loads((workdir / ".build-loop" / "state.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            parser.error(f"state.json is unreadable: {exc}")
+        print(json.dumps(summarize_ledger(state), indent=2, sort_keys=True))
+        return 0
+    if not args.run_id:
+        parser.error("run_id is required unless --ledger-summary is given")
     envelope = inspect_run(workdir, args.run_id, staleness_minutes=args.staleness_minutes)
     if args.emit_telemetry:
         envelope["telemetry_path"] = str(_append_telemetry(workdir, envelope))
