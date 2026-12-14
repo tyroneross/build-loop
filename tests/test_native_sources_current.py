@@ -197,3 +197,54 @@ def test_no_tracked_digest_remains():
     tracked = subprocess.run(["git", "-C", str(REPO), "ls-files", "--", "crates/*.digest"],
                              capture_output=True, text=True, check=True).stdout
     assert tracked == ""
+
+
+# --- stale-binary notice in the SessionStart fallback -----------------------
+
+def _notice_root(tmp_path, built, current, *, binary=True, executable=True):
+    root = tmp_path / "notice-root"
+    native = root / "bin" / "native"
+    native.mkdir(parents=True)
+    if binary:
+        (native / "bl").write_text(STUB_BL)
+        (native / "bl").chmod(0o755 if executable else 0o644)
+    if built is not None:
+        (native / "bl.sources").write_text(built + "\n")
+    if current is not None:
+        (native / "sources.current").write_text(current + "\n")
+    return root
+
+
+def _fallback_context(root, monkeypatch, native_hooks=None):
+    if native_hooks is None:
+        monkeypatch.delenv("BUILD_LOOP_NATIVE_HOOKS", raising=False)
+    else:
+        monkeypatch.setenv("BUILD_LOOP_NATIVE_HOOKS", native_hooks)
+    out = registration.fallback(str(root), b"", [])
+    return json.loads(out)
+
+
+def test_stale_binary_adds_one_notice_line(tmp_path, monkeypatch):
+    root = _notice_root(tmp_path, "aaa", "bbb")
+    out = registration.fallback(str(root), b"", [("noop", "printf '{}'", 2, 0)])
+    ctx = json.loads(out)["hookSpecificOutput"]
+    assert ctx["hookEventName"] == "SessionStart"
+    assert ctx["additionalContext"] == registration.STALE_NATIVE_NOTICE
+    assert "python3 scripts/build_native.py" in ctx["additionalContext"]
+    assert "\n" not in ctx["additionalContext"]
+
+
+def test_fresh_binary_adds_no_notice(tmp_path, monkeypatch):
+    root = _notice_root(tmp_path, "aaa", "aaa")
+    assert _fallback_context(root, monkeypatch) == {}
+
+
+def test_absent_binary_adds_no_notice(tmp_path, monkeypatch):
+    root = _notice_root(tmp_path, "aaa", "bbb", binary=False)
+    assert _fallback_context(root, monkeypatch) == {}
+    assert _fallback_context(_notice_root(tmp_path / "x", None, None, binary=False), monkeypatch) == {}
+
+
+def test_disabled_native_hooks_add_no_notice(tmp_path, monkeypatch):
+    root = _notice_root(tmp_path, "aaa", "bbb")
+    assert _fallback_context(root, monkeypatch, native_hooks="off") == {}

@@ -68,6 +68,35 @@ def merge(stdouts: list[bytes]) -> bytes:
     return (json.dumps(payload) + "\n").encode()
 
 
+STALE_NATIVE_NOTICE = (
+    "build-loop: the fast native hooks are off because bin/native/bl is out of date "
+    "(its source digest differs from the tree). Rebuild it with: python3 scripts/build_native.py"
+)
+
+
+def stale_native_notice(root: str) -> bytes:
+    """The one-line notice when the binary exists but its digest differs, else b"".
+
+    Mirrors GUARD: the binary must be executable and both digest files must hold
+    a first line. Silent when fresh, when the binary is absent, when either file
+    is unreadable or empty (nothing to compare), or when the native hooks are off.
+    """
+    import os
+    if os.environ.get("BUILD_LOOP_NATIVE_HOOKS") == "off":
+        return b""
+    native = Path(root) / "bin" / "native"
+    try:
+        if not os.access(native / "bl", os.X_OK) or not (native / "bl").is_file():
+            return b""
+        with open(native / "bl.sources", encoding="utf-8", errors="replace") as f:
+            built = f.readline().strip()
+        with open(native / "sources.current", encoding="utf-8", errors="replace") as f:
+            current = f.readline().strip()
+    except OSError:
+        return b""
+    return STALE_NATIVE_NOTICE.encode() if built and current and built != current else b""
+
+
 # The freshness guard of scripts/trace_hook_command.py: shell builtins only.
 GUARD = " ".join([
     'r="${CLAUDE_PLUGIN_ROOT:-$CLAUDE_PROJECT_DIR}";',
@@ -250,7 +279,7 @@ def fallback(root: str, payload: bytes | None, legacy=None) -> bytes:
         futures = {**independent, **{i: pool.submit(run, commands[i], payload) for i in dependent}}
         for i, future in futures.items():
             outputs[i] = future.result()
-        return b"{}" if cancelled.is_set() else merge(outputs)
+        return b"{}" if cancelled.is_set() else merge([stale_native_notice(root)] + outputs)
     finally:
         cancelled.set()
         # A worker cannot register a new child after this lock has been taken.
