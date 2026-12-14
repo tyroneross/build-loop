@@ -128,6 +128,9 @@ def build_world(root: Path, case: Case) -> World:
         "#!/bin/sh\n"
         'if [ "$2" = pre-edit ]; then case "$1" in */scripts/rally_point/hooks.py)\n'
         f'  PYTHONEXECUTABLE="$0" exec {REAL_PYTHON} "$@";; esac; fi\n'
+        # The shell hook wraps hooks.py: python3 -I -c <wrapper> hooks.py pre-edit ...
+        'if [ "$1" = -I ] && [ "$2" = -c ] && [ "$5" = pre-edit ]; then case "$4" in */scripts/rally_point/hooks.py)\n'
+        f'  PYTHONEXECUTABLE="$0" exec {REAL_PYTHON} "$@";; esac; fi\n'
         f'out="{spawn_dir}/spawn.$$"\n'
         "printf '%s\\0' \"$0\" \"$@\" > \"$out.tmp\" && mv \"$out.tmp\" \"$out\"\n",
     )

@@ -26,8 +26,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::sys;
 
+/// Advisory PreToolUse reply: neither grants nor denies permission. Written
+/// on [`Outcome::Done`]; byte-identical to the shell hook's constant.
+pub const NO_DECISION_REPLY: &[u8] =
+    b"{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\"}}\n";
+
 pub enum Outcome {
-    /// Finished; print nothing.
+    /// Finished; the caller prints the no-decision PreToolUse JSON reply.
     Done,
     /// Hand the invocation to the shell hook. `stdin` holds the bytes
     /// already consumed (`None` when stdin was a terminal or never read).

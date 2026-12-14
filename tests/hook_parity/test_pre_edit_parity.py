@@ -54,9 +54,13 @@ def _stamps(snap, prefix=STAMP_DIR):
     return {k: v for k, v in snap.files.items() if k.startswith(prefix)}
 
 
+NO_DECISION = b'{"hookSpecificOutput":{"hookEventName":"PreToolUse"}}\n'
+
+
 def _silent(snap):
+    """No hint, no stderr; stdout is the advisory no-decision JSON line."""
     assert snap.rc == 0
-    assert snap.stdout == b""
+    assert snap.stdout == NO_DECISION
     assert snap.stderr == b""
 
 
@@ -274,7 +278,7 @@ def test_shell_contract(case, root):
     case = _materialize(case, root)
     snap, world = harness.run("shell", case, root)
     assert snap.rc == 0
-    assert snap.stdout in (b"", b"{}") or case.name.startswith(("no_rally", "internal", "debug"))
+    assert snap.stdout in (NO_DECISION, b"{}") or case.name.startswith(("no_rally", "internal", "debug"))
     if case.expect:
         case.expect(snap, world)
 
@@ -351,7 +355,17 @@ def test_missing_binary_matches_main(case, root, tmp_path):
         new, _ = harness.run("script", case, root, script=harness.HOOK)
     finally:
         main_copy.unlink()
-    assert new.comparable() == old.comparable()
+    # main's script printed nothing (or a bare hint) on the shell path; the new
+    # contract wraps that in the no-decision JSON. Everything else must match.
+    expected = old.stdout
+    if old.stdout == b"":
+        expected = NO_DECISION
+    elif old.stdout != b"{}":
+        expected = json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "additionalContext": old.stdout.decode().strip()[:4096]}},
+            separators=(",", ":")).encode() + b"\n"
+    assert replace(new, stdout=b"").comparable() == replace(old, stdout=b"").comparable()
+    assert new.stdout == expected
 
 
 # --- launcher freshness guard -------------------------------------------
@@ -387,8 +401,10 @@ def _launch(root: Path, tmp_path: Path, **env: str) -> bool:
              "CLAUDE_PROJECT_DIR": str(tmp_path), **env},
         capture_output=True, timeout=30,
     )
-    assert (proc.returncode, proc.stdout, proc.stderr) == (0, b"", b"")
-    return mark.exists()
+    native_ran = mark.exists()
+    # The stub bl prints nothing; the shell path (no scripts/) prints the no-decision JSON.
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, b"" if native_ran else NO_DECISION, b"")
+    return native_ran
 
 
 GUARD_CASES = {

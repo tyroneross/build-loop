@@ -9,9 +9,12 @@
 #   - exit 0 ALWAYS — NEVER blocks the tool use
 #   - cheap: a single `revision` stat+read for the legacy hint, a single
 #     presence stat+read for the throttled re-join, NO tail read, NO lock
-#   - prints one short hint ONLY when the channel revision is ahead of
-#     this reader's last-seen revision; silent otherwise
-#   - graceful absence: no channel -> silent exit 0
+#   - prints exactly one PreToolUse JSON object on every path (Cursor also
+#     loads Claude hooks and rejects empty/non-JSON output); a hint, when the
+#     channel revision is ahead of this reader's last-seen one, goes in
+#     hookSpecificOutput.additionalContext (stripped, max 4096 chars)
+#   - advisory only: NEVER emits permissionDecision (never grants or denies)
+#   - graceful absence: no package/channel -> no-decision JSON, exit 0
 #
 # Codex-parity hardening (2026-06-07):
 # Beyond the legacy revision hint, this hook now ALSO resolves the
@@ -44,13 +47,17 @@ if [ "${BUILD_LOOP_NATIVE_HOOKS:-}" != off ] \
     case $? in 75|126|127) ;; *) exit 0 ;; esac
 fi
 . "$SCRIPT_DIR/_bounded_hook.sh"
-bl_bound_hook "${BUILD_LOOP_RALLY_PRE_EDIT_DEADLINE_MS:-1500}" 1500 text "$BASH" "$0" "$@"
+bl_bound_hook "${BUILD_LOOP_RALLY_PRE_EDIT_DEADLINE_MS:-1500}" 1500 json "$BASH" "$0" "$@"
 
 WORKDIR="${CLAUDE_PROJECT_DIR:-$PWD}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG="$SCRIPT_DIR/../scripts/rally_point"
 
-[ -d "$PKG" ] || exit 0
+# Constant is byte-identical to the native `bl hook pre-edit` reply.
+emit_no_decision() {
+    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse"}}'
+}
+[ -d "$PKG" ] || { emit_no_decision; exit 0; }
 
 # Same precedence as session-start-rally-point.sh: RALLY_TOOL_ID wins.
 HOST_TOOL="${RALLY_TOOL_ID:-${BUILD_LOOP_RALLY_TOOL:-${RALLY_HOST_FAMILY:-}}}"
@@ -74,12 +81,29 @@ fi
 # Stderr routing (f1): quiet on the happy path; let stderr through only
 # when BUILD_LOOP_RALLY_DEBUG=1 so diagnostics are available on demand
 # without polluting the terminal by default.
+# Capture hooks.py stdout in one interpreter (-I: project PYTHONPATH/cwd
+# modules cannot shadow json/runpy/contextlib) and re-encode it as JSON.
+run_advisory() {
+    python3 -I -c '
+import contextlib, io, json, runpy, sys
+sys.argv = sys.argv[1:]
+hints = io.StringIO()
+with contextlib.redirect_stdout(hints):
+    try:
+        runpy.run_path(sys.argv[0], run_name="__main__")
+    except (Exception, SystemExit):
+        pass
+hint = hints.getvalue().strip()
+output = {"hookEventName": "PreToolUse"}
+if hint:
+    output["additionalContext"] = hint[:4096]
+sys.stdout.write(json.dumps({"hookSpecificOutput": output}, separators=(",", ":")) + "\n")
+' "$PKG/hooks.py" pre-edit --workdir "$WORKDIR" --tool "$HOST_TOOL" --event-stdin
+}
 if [ "${BUILD_LOOP_RALLY_DEBUG:-0}" = "1" ]; then
-    python3 "$PKG/hooks.py" pre-edit --workdir "$WORKDIR" --tool "$HOST_TOOL" \
-        --event-stdin || exit 0
+    run_advisory || emit_no_decision
 else
-    python3 "$PKG/hooks.py" pre-edit --workdir "$WORKDIR" --tool "$HOST_TOOL" \
-        --event-stdin 2>/dev/null || exit 0
+    run_advisory 2>/dev/null || emit_no_decision
 fi
 
 exit 0

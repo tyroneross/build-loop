@@ -308,7 +308,8 @@ OUT=$(printf '%s' "$EVENT_JSON_Z" | \
       CLAUDE_PROJECT_DIR="$REPO_Z" \
       bash "$PE_HOOK" 2>/dev/null)
 RC=$?
-if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then
+# Contract: stdout is always the no-decision JSON; quiet means no additionalContext.
+if [ "$RC" -eq 0 ] && [ "$OUT" = '{"hookSpecificOutput":{"hookEventName":"PreToolUse"}}' ]; then
   pass "BUILD_LOOP_RALLY_QUIET=1 suppresses join status line"
 else
   fail "QUIET flag did not suppress output" "rc=$RC out='$OUT'"

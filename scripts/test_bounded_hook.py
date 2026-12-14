@@ -70,7 +70,10 @@ def test_pre_edit_preserves_host_identity_and_completed_output(plugin, host):
     overrides = {"CODEX_THREAD_ID": "fixture-session"} if host == "codex" else {}
     proc, _ = run_hook(plugin, "pre-edit-rally-point.sh", **overrides)
     assert proc.returncode == 0
-    assert proc.stdout.strip() == "host:" + host
+    # The advisory hook re-encodes helper stdout as PreToolUse additionalContext.
+    output = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert output["additionalContext"] == "host:" + host
+    assert "permissionDecision" not in output
 
 
 def test_closeout_preserves_completed_json(plugin):

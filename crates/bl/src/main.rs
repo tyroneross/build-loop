@@ -10,7 +10,9 @@
 //!
 //! `bl hook pre-edit` replaces the shell + Perl + Python chain behind
 //! `hooks/pre-edit-rally-point.sh` for native Rally contexts. Contract:
-//! - exit 0 for every outcome; stdout empty, except exactly `{}` when the
+//! - exit 0 for every outcome; stdout is exactly the no-decision reply
+//!   `{"hookSpecificOutput":{"hookEventName":"PreToolUse"}}` plus a newline
+//!   (never grants or denies permission), except exactly `{}` when the
 //!   whole-run deadline (`BUILD_LOOP_RALLY_PRE_EDIT_DEADLINE_MS`, 100..=1500,
 //!   default 1500) expires or the process panics;
 //! - any case it cannot mirror exactly is handed to the shell hook: `bl`
@@ -199,6 +201,11 @@ fn main() {
     match outcome {
         Ok(pre_edit::Outcome::Done) => {
             hook_diagnostic("pre-edit", "completed");
+            // Cursor rejects empty PreToolUse output; reply with a no-decision
+            // JSON object, byte-identical to the shell hook's constant.
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(pre_edit::NO_DECISION_REPLY);
+            let _ = out.flush();
             std::process::exit(0)
         },
         Ok(pre_edit::Outcome::Fallback { reason, stdin }) => {
