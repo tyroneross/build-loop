@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeGuard
 
+from write_run_entry.validators import normalize_outcome
+
 CONTEXT_KEYS = ('model', 'effort', 'host', 'tools', 'permissions', 'budget',
                 'checker', 'memory', 'preferences', 'task_family', 'served_model', 'intervention_metric')
 
@@ -188,9 +190,11 @@ def compare(contract: dict, runs: list[Any], experiment: str) -> dict:
                 raise ValueError('unassigned case')
             if rid != case[item['arm'] + '_run_id']:
                 raise ValueError('run_id differs from frozen assignment')
-            if run.get('outcome') not in ('pass', 'fail', 'partial'):
+            # Stored ledgers hold legacy words ("done", "passed"); read them the way the writer now stores them.
+            outcome = normalize_outcome(run.get('outcome'))
+            if outcome == 'unknown':
                 raise ValueError('run outcome missing or unknown')
-            if item['accepted'] and run['outcome'] != 'pass':
+            if item['accepted'] and outcome != 'pass':
                 raise ValueError('accepted observation contradicts run outcome')
             if item['task_snapshot'] != case['task_snapshot'] or item['context'] != context:
                 raise ValueError('task or context mismatch')
@@ -203,7 +207,7 @@ def compare(contract: dict, runs: list[Any], experiment: str) -> dict:
             key = (item['case_id'], item['arm'])
             if key in observations:
                 raise ValueError('duplicate case arm')
-            observations[key] = dict(item, run_id=rid, run_outcome=run['outcome'],
+            observations[key] = dict(item, run_id=rid, run_outcome=outcome,
                                      active_experimental_artifacts=active)
         except ValueError as exc:
             reasons.append(f'{rid}: {exc}')

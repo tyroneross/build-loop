@@ -1279,9 +1279,10 @@ def _record_runs_judge_entry(
     def _fresh_hook_run() -> dict:
         return {
             "run_id": f"hook_{now_dt.strftime('%Y%m%dT%H%M%SZ')}",
-            "date": now_dt.strftime("%Y%m%dT%H%M%SZ"),
+            "date": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "goal": "(hook-only commit; no orchestrator run)",
-            "outcome": "partial", "phases": {}, "filesTouched": [],
+            # A stub is not a verdict: "partial" depressed every pass rate.
+            "kind": "hook-only", "outcome": "unknown", "phases": {}, "filesTouched": [],
             "diagnosticCommands": [], "manualInterventions": [],
             "active_experimental_artifacts": [], "judge_decisions": [],
         }

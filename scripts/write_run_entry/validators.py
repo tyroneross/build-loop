@@ -22,6 +22,13 @@ REQUIRED_FIELDS: dict[str, type | tuple[type, ...]] = {
     "active_experimental_artifacts": list,
 }
 VALID_OUTCOMES = {"pass", "fail", "partial"}
+# Closed set a stored ledger value may take. `unknown` is the honest answer for a
+# hook-only stub or an unrecognised legacy value; it is excluded from VALID_OUTCOMES
+# so the write_run_entry CLI still demands a real verdict.
+CANONICAL_OUTCOMES = VALID_OUTCOMES | {"unknown"}
+HOOK_ONLY_GOAL = "(hook-only commit; no orchestrator run)"
+_PASS_WORDS = {"pass", "passed", "done", "complete", "completed"}
+_FAIL_WORDS = {"fail", "failed"}
 VALID_SEVERITIES = {"CRITICAL", "HIGH", "MEDIUM", "LOW"}
 # Promotion-reviewer-style verdicts plus the independent-auditor's own vocabulary
 # (yay/nay/suggest/look-again — see scripts/audit_record_verdict.py). The two judge
@@ -74,8 +81,73 @@ def validate_entry(entry: dict) -> None:
                 f"{expected.__name__ if isinstance(expected, type) else expected}, "
                 f"got {type(entry[field]).__name__}"
             )
-    if entry["outcome"] not in VALID_OUTCOMES:
-        raise ValueError(f"outcome must be one of {sorted(VALID_OUTCOMES)}, got {entry['outcome']!r}")
+    if entry["outcome"] not in CANONICAL_OUTCOMES:
+        raise ValueError(f"outcome must be one of {sorted(CANONICAL_OUTCOMES)}, got {entry['outcome']!r}")
+
+
+# ---------------------------------------------------------------------------
+# Ledger value normalisation (write time and read time use the same functions)
+# ---------------------------------------------------------------------------
+
+def normalize_outcome(raw: Any) -> str:
+    """Map any legacy outcome/status value onto pass|partial|fail|unknown."""
+    word = raw.get("status") if isinstance(raw, dict) else raw
+    if not isinstance(word, str):
+        return "unknown"
+    word = word.strip().lower()
+    if word in _PASS_WORDS:
+        return "pass"
+    if word in _FAIL_WORDS:
+        return "fail"
+    return "partial" if word == "partial" else "unknown"
+
+
+def normalize_date(raw: Any) -> Any:
+    """ISO-8601 UTC (`2026-12-13T19:34:06Z`) from ISO or compact input.
+
+    Unparseable input is returned unchanged: dropping a date loses evidence.
+    """
+    if not isinstance(raw, str):
+        return raw
+    from datetime import datetime, timezone
+
+    text = raw.strip()
+    for fmt in ("%Y%m%dT%H%M%SZ", "%Y%m%dT%H%M%S"):
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            pass
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return raw
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def normalize_entry_values(entry: dict) -> dict:
+    """Normalise outcome, date and phase statuses of a run entry in place.
+
+    An unrecognised outcome is preserved in `outcome_raw`. Phase values keep the
+    shape they arrived in (string stays string, `{"status": ...}` stays a dict).
+    """
+    if "outcome" in entry:
+        raw = entry["outcome"]
+        canon = normalize_outcome(raw)
+        if canon == "unknown" and raw is not None and str(raw).strip().lower() != "unknown":
+            entry.setdefault("outcome_raw", raw)
+        entry["outcome"] = canon
+    if "date" in entry:
+        entry["date"] = normalize_date(entry["date"])
+    phases = entry.get("phases")
+    if isinstance(phases, dict):
+        for key, value in list(phases.items()):
+            if isinstance(value, dict) and "status" in value:
+                phases[key] = {**value, "status": normalize_outcome(value["status"])}
+            elif isinstance(value, str):
+                phases[key] = normalize_outcome(value)
+    return entry
 
 
 # A record that names the auditor but carries no judgement. The deterministic

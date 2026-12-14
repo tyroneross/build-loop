@@ -36,9 +36,10 @@ from atomic_io import LockedFile, atomic_write_bytes  # noqa: E402
 import run_provenance  # noqa: E402  (commit/goal corroboration — E3)
 
 try:
-    from write_run_entry.validators import validate_entry  # noqa: E402
+    from write_run_entry.validators import normalize_entry_values, validate_entry  # noqa: E402
 except Exception:  # validators is optional; canonical shape is the real fix
     validate_entry = None
+    normalize_entry_values = None
 
 # Human-friendly CLI outcomes → canonical runs[] vocabulary (validators.VALID_OUTCOMES).
 _OUTCOME_MAP = {"done": "pass", "partial": "partial", "blocked": "fail"}
@@ -150,6 +151,8 @@ def build_record(args: argparse.Namespace, workdir: Path) -> dict:
                 record["host_load"] = summary
         except Exception:  # noqa: BLE001
             pass
+    if normalize_entry_values is not None:
+        normalize_entry_values(record)  # --extra-json may carry legacy outcome/status values
     # E3: corroborate the commit + goal the caller handed us. Runs AFTER the
     # --extra-json merge because that merge can set `commit`, and an unvalidated
     # override is the same defect by another door.
