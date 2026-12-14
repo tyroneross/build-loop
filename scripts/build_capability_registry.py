@@ -159,12 +159,13 @@ CATEGORY_KEYWORDS = [
                       "session-start-tool-state")),
     ("architecture", ("architect", "navgator", "blast_radius", "blast-radius",
                       "blast radius", "scout", "scan repo", "component", "graph",
-                      "mermaid", "diagram")),
+                      "mermaid", "diagram", "module boundar")),
     ("debugging",    ("debug", "debugger", "incident", "root cause", "root-cause",
                       "trace", "logging-tracer", "memory-first", "sourcekit")),
     # Validation includes plugin-hygiene checks (cache sync, namesake
     # collisions) and api-dependency contract checks.
     ("validation",   ("wrong unit", "validate", "fact-check", "fact_check", "mock", "critic", "acceptance",
+                      "verification command",
                       "review", "rubric", "lint", "cache sync", "cache-sync",
                       # Commit-time drift/hygiene gates: artifact regen guard
                       # (keeps checked-in generated artifacts in sync) sits with
