@@ -308,3 +308,13 @@ def test_nonfinite_extra_context_returns_serializable_invalid_result():
     result = compare(c, runs, 'compatibility')
     assert not result['eligible_for_review']
     json.dumps(result, allow_nan=False)
+
+
+def test_legacy_pass_word_is_read_as_pass_and_unknown_stays_ineligible():
+    c, runs = fixture()
+    runs[0]['outcome'] = 'done'
+    assert compare(c, runs, 'compatibility')['eligible_for_review']
+    runs[0]['outcome'] = 'unknown'
+    result = compare(c, runs, 'compatibility')
+    assert not result['eligible_for_review']
+    assert any('run outcome missing or unknown' in reason for reason in result['reasons'])
