@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT:-$CLAUDE_PROJECT_DIR}/hooks/pre-edit-rally-point.sh\"; exit 0",
+            "command": "r=\"${CLAUDE_PLUGIN_ROOT:-$CLAUDE_PROJECT_DIR}\"; if [ \"${BUILD_LOOP_NATIVE_HOOKS:-}\" != off ] && [ -x \"$r/bin/native/bl\" ] && { read -r a < \"$r/bin/native/bl.sources\"; } 2>/dev/null && { read -r b < \"$r/bin/native/sources.current\"; } 2>/dev/null && [ -n \"$b\" ] && [ \"$a\" = \"$b\" ]; then \"$r/bin/native/bl\" hook pre-edit; case $? in 75|126|127) ;; *) exit 0;; esac; fi; BUILD_LOOP_NATIVE_HOOKS=off bash \"$r/hooks/pre-edit-rally-point.sh\"; exit 0",
             "timeout": 2
           }
         ]
@@ -33,7 +33,7 @@
           },
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT:-$CLAUDE_PROJECT_DIR}/hooks/pre-edit-rally-point.sh\"; exit 0",
+            "command": "r=\"${CLAUDE_PLUGIN_ROOT:-$CLAUDE_PROJECT_DIR}\"; if [ \"${BUILD_LOOP_NATIVE_HOOKS:-}\" != off ] && [ -x \"$r/bin/native/bl\" ] && { read -r a < \"$r/bin/native/bl.sources\"; } 2>/dev/null && { read -r b < \"$r/bin/native/sources.current\"; } 2>/dev/null && [ -n \"$b\" ] && [ \"$a\" = \"$b\" ]; then \"$r/bin/native/bl\" hook pre-edit; case $? in 75|126|127) ;; *) exit 0;; esac; fi; BUILD_LOOP_NATIVE_HOOKS=off bash \"$r/hooks/pre-edit-rally-point.sh\"; exit 0",
             "timeout": 2
           }
         ]
