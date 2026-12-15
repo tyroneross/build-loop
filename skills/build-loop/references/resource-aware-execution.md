@@ -120,6 +120,18 @@ The role supplies an advisory effort when `--effort` is omitted. Today
 and Claude execution resolves to Sonnet-high. Passing `--effort` remains an
 explicit override.
 
+### Verification on another machine
+
+When this machine is loaded and a second one is configured, run the heavy or timing-sensitive check there:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/remote_verify.py" --host <ssh-host> -- cargo test -q --workspace
+```
+
+The host comes from `--host`, `BUILD_LOOP_REMOTE_HOST`, or `remoteCompute.host` in `.build-loop/config.json`. The helper ships `git archive <rev>` only, so commit first: uncommitted changes are not tested and the result's `dirty` field says so. Exit 75 means nothing ran; run the command locally. Report the host with the result, since a pass there is evidence about the code and says nothing about this machine's installed binary or environment.
+
+Observed 2026-12-14: the Rust hook tests failed in 3 of 5 runs at load average ~300 on the laptop. On a 30-core Mac at load 8 the first run passed in 1.75 s, then two later runs hung for hours: concurrent first launches of freshly copied test binaries stalled at process start. The helper stops the remote command after `--timeout` seconds (default 600) and exits 124; a hang there is not a pass.
+
 ## Accuracy-first token efficiency
 
 Minimize tokens only among approaches expected to meet the same acceptance

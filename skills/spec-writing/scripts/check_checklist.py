@@ -53,6 +53,7 @@ ITEMS: list[tuple[str, str]] = [
     ("item_20_capability_gap_map",      "Item 20 — Capability gap map"),
     ("item_21_single_shot_guardrails",  "Item 21 — Single-shot build guardrails"),
     ("item_22_read_before_edit_map",    "Item 22 — Read-before-edit map"),
+    ("item_23_implementation_language", "Item 23 — Implementation language"),
 ]
 
 # Values that count as "not answered" — case-insensitive, stripped

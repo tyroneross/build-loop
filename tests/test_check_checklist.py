@@ -72,6 +72,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: Current endpoint absent; target summarise endpoint; gap/action/validation mapped below
 Item 21 — Single-shot build guardrails: guardrails section lists regression controls with evidence
 Item 22 — Read-before-edit map: read-before-edit section maps commit to files to inspect first
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -187,6 +188,7 @@ def _partial_checklist(answered_count: int) -> str:
         "Item 20 — Capability gap map: N/A: no implementation capability gap",
         "Item 21 — Single-shot build guardrails: N/A: no implementation tasks",
         "Item 22 — Read-before-edit map: N/A: no implementation tasks",
+        "Item 23 — Implementation language: N/A: no machine-run unit",
     ]
     lines = "\n".join(all_items[:answered_count])
     return f"""\
@@ -233,6 +235,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: N/A: no implementation capability gap
 Item 21 — Single-shot build guardrails: N/A: no implementation tasks
 Item 22 — Read-before-edit map: N/A: no implementation tasks
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -286,21 +289,21 @@ class TestNoChecklistBlock:
         assert payload["checklist_found"] is False
 
     def test_all_14_flagged(self, tmp_path: Path) -> None:
-        # Despite the legacy name, the checklist is now 22 items. When no checklist
+        # Despite the legacy name, the checklist is now 23 items. When no checklist
         # block is present the verifier returns len(ITEMS) without filtering optionals,
         # so the count tracks the full ITEMS list.
         plan = tmp_path / "plan.md"
         plan.write_text(_no_checklist_block(), encoding="utf-8")
         _, payload = _run(plan)
-        assert payload["missing_count"] == 22
+        assert payload["missing_count"] == 23
 
 
 class TestPartialChecklist:
     @pytest.mark.parametrize("answered,expected_missing", [
-        (0, 19),
-        (4, 15),
-        (7, 12),
-        (13, 6),
+        (0, 20),
+        (4, 16),
+        (7, 13),
+        (13, 7),
     ])
     def test_partial_flags_correct_count(
         self, tmp_path: Path, answered: int, expected_missing: int
@@ -360,6 +363,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: N/A: no implementation capability gap
 Item 21 — Single-shot build guardrails: N/A: no implementation tasks
 Item 22 — Read-before-edit map: N/A: no implementation tasks
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -400,7 +404,7 @@ class TestJsonOutputShape:
         plan = tmp_path / "plan.md"
         plan.write_text(_all_8_items_answered(), encoding="utf-8")
         _, payload = _run(plan)
-        assert len(payload["findings"]) == 22
+        assert len(payload["findings"]) == 23
 
     def test_structural_warnings_key_present(self, tmp_path: Path) -> None:
         """structural_warnings must always be present in output (may be empty list)."""
@@ -411,13 +415,13 @@ class TestJsonOutputShape:
         assert "structural_warning_count" in payload
 
     def test_exactly_14_findings_with_items_9_to_14(self, tmp_path: Path) -> None:
-        """When all required items are answered, findings list has 22 entries
+        """When all required items are answered, findings list has 23 entries
         (one per ITEM, including optional items)."""
         plan = tmp_path / "plan.md"
         plan.write_text(_all_14_items_answered(tmp_path), encoding="utf-8")
         _, payload = _run(plan)
-        assert len(payload["findings"]) == 22, (
-            f"Expected 22 findings; got {len(payload['findings'])}"
+        assert len(payload["findings"]) == 23, (
+            f"Expected 23 findings; got {len(payload['findings'])}"
         )
 
 
@@ -463,6 +467,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: Current endpoint gap and target behavior mapped below
 Item 21 — Single-shot build guardrails: guardrails section lists regression controls with evidence
 Item 22 — Read-before-edit map: read-before-edit section maps chunks to source files
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -588,6 +593,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: N/A: test intentionally isolates missing items 9-14
 Item 21 — Single-shot build guardrails: N/A: test intentionally isolates missing items 9-14
 Item 22 — Read-before-edit map: N/A: test intentionally isolates missing items 9-14
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -623,6 +629,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: N/A: no implementation capability gap
 Item 21 — Single-shot build guardrails: N/A: no implementation tasks
 Item 22 — Read-before-edit map: N/A: no implementation tasks
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -662,6 +669,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: N/A: no implementation capability gap
 Item 21 — Single-shot build guardrails: N/A: no implementation tasks
 Item 22 — Read-before-edit map: N/A: no implementation tasks
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -710,6 +718,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: N/A: no implementation capability gap
 Item 21 — Single-shot build guardrails: N/A: no implementation tasks
 Item 22 — Read-before-edit map: N/A: no implementation tasks
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -759,6 +768,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: N/A: UI contract test fixture only
 Item 21 — Single-shot build guardrails: N/A: UI contract test fixture only
 Item 22 — Read-before-edit map: N/A: UI contract test fixture only
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -813,6 +823,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: N/A: UI contract test fixture only
 Item 21 — Single-shot build guardrails: N/A: UI contract test fixture only
 Item 22 — Read-before-edit map: N/A: UI contract test fixture only
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -891,6 +902,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: claimed present for structural validation
 Item 21 — Single-shot build guardrails: claimed present for structural validation
 Item 22 — Read-before-edit map: claimed present for structural validation
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal
@@ -1020,6 +1032,7 @@ Item 19 — Env-var manifest: N/A: no new external service
 Item 20 — Capability gap map: N/A: no implementation capability gap
 Item 21 — Single-shot build guardrails: N/A: no implementation tasks
 Item 22 — Read-before-edit map: N/A: no implementation tasks
+Item 23 — Implementation language: N/A: no machine-run unit
 -->
 
 ## Goal

@@ -257,7 +257,25 @@ def test_launcher_registered_commands(case, state, tmp_path):
         assert got.trust_python_calls == 0, "fresh launcher must use native trust"
     else:
         assert got.trust_python_calls == want.trust_python_calls
-    assert want.comparable() == got.comparable(), diff(want.comparable(), got.comparable())
+    want_c, got_c = want.comparable(), got.comparable()
+    if state == "stale":
+        got_c["stdout"] = without_stale_notice(got_c["stdout"], want_c["stdout"])
+    assert want_c == got_c, diff(want_c, got_c)
+
+
+def without_stale_notice(got: bytes, want: bytes) -> bytes:
+    """A stale binary adds one rebuild notice ahead of the legacy context. Assert it
+    is there, then return stdout without it so the rest is compared exactly."""
+    from session_start_hook_command import STALE_NATIVE_NOTICE
+    obj = json.loads(got)
+    context = obj["hookSpecificOutput"]["additionalContext"]
+    assert context.startswith(STALE_NATIVE_NOTICE), context[:120]
+    rest = context[len(STALE_NATIVE_NOTICE):].lstrip("\n")
+    if not rest:  # only valid when the legacy commands had nothing to say either
+        assert b"additionalContext" not in want, "stale path dropped the legacy context"
+        return want
+    obj["hookSpecificOutput"]["additionalContext"] = rest
+    return json.dumps(obj).encode() + b"\n"
 
 
 def test_registration_is_generated():

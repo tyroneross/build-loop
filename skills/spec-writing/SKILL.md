@@ -448,6 +448,25 @@ The map must be repo-grounded. "Review existing code" is insufficient; name the 
 
 ---
 
+### Item 23 — Implementation language (gated: machine-run code)
+
+**Gate:** this item fires when the plan adds or rewrites a hook, daemon, server, broker, watcher, scheduled job, or a library those call. Otherwise write "N/A: no machine-run unit."
+
+**Why:** owner rule set 2026-12-14. Long-lived, hot-path and persistent-writer code is written in Rust. On 2026-12-14 the Python fallback for the per-Bash-call hook measured 280 ms against 10 ms for the Rust path.
+
+**Prompt:** read `references/implementation-language-policy.md`, classify each unit with its three questions, and add the `## Implementation language` section it specifies (unit, class, language or exemption with evidence, budget and measuring command, parity test for a port).
+
+**How to check:**
+
+```bash
+grep -n "## Implementation language" .build-loop/plans/<feature-slug>.md
+grep -in "class:\|language:\|budget:" .build-loop/plans/<feature-slug>.md
+```
+
+A classified unit with no Rust, no evidenced exemption and no dated owner waiver fails this item.
+
+---
+
 ## Frontmatter fields used by routing
 
 These fields appear in plan or chunk frontmatter and affect orchestrator routing decisions. They are validated by `scripts/plan_verify.py`.
@@ -490,6 +509,7 @@ Item 19 — Env-var manifest: <answer or "N/A: no new external service">
 Item 20 — Capability gap map: <answer or "N/A: no implementation capability gap">
 Item 21 — Single-shot build guardrails: <answer or "N/A: no implementation tasks">
 Item 22 — Read-before-edit map: <answer or "N/A: no implementation tasks">
+Item 23 — Implementation language: <answer or "N/A: no machine-run unit">
 -->
 
 ## Intent

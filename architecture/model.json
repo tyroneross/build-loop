@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "ad5128d0f7f7e5e388d021a037a1780f1f2d8349be35b40f60aecb866d6b4114"
+    "content_sha256": "d23ae2273cddb99aef35f00041665109c4a872cfbce0d324224668baa5e76685"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1550,6 +1550,7 @@
       "scripts/registry_lag.py": "Detect the failure mode \"a release was cut and the registry never got it\".",
       "scripts/release_staleness.py": "Detect the failure mode \"a week passed with merged commits and no release was cut\".",
       "scripts/release_surface_scan.py": "release_surface_scan.py — advisory scan for developer/owner surfaces that ship in Release.",
+      "scripts/remote_verify.py": "Run a verification command on another machine against a committed snapshot.",
       "scripts/repo_search.py": "Fast, deterministic repository search with a rebuildable local evidence index.",
       "scripts/report_lint.py": "User-facing output style lint for build-loop's Phase 4 Review-G draft.",
       "scripts/rerank.py": "Cross-encoder rerank for hybrid retrieval (Phase A chunk 4).",
