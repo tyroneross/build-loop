@@ -37,6 +37,65 @@ class SessionMiningTests(unittest.TestCase):
         return ds.mine_sessions({"discover": False, **config}, sources=[
             {"path": str(path), "format": "normalized", "host": host}])
 
+    def test_generated_prefixes_and_embedded_human_replies(self):
+        generated = [
+            '<hook_prompt hook_run_id="stop:1">Actually fix it.</hook_prompt>',
+            '# AGENTS.md instructions for /tmp/demo\n<INSTRUCTIONS>Actually fix it.',
+            'This session is being continued from a previous conversation that ran out of context. Looks good.',
+            '<skill>\n<name>review</name>Actually fix it.',
+            '[rally] handoff from someone: Actually fix it.',
+            '<send_user_message_question_reply>[{"question":"Actually fix it?", "answer":"OK"}]</send_user_message_question_reply>',
+        ]
+        for text in generated:
+            with self.subTest(text=text):
+                self.assertEqual(ds._signals({"type": "user", "message": {"content": text}}), [])
+        for text in [
+            'Actually fix <hook_prompt> filtering.',
+            '<send_user_message_question_reply>[{"answer":"Actually fix it."}]</send_user_message_question_reply>',
+            '# Response annotations:\n<response-annotations>[{"annotation":"Actually fix it.", "text":"Looks good"}]</response-annotations>',
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(ds._signals({"type": "user", "message": {"content": text}}), ["correction_heuristic"])
+
+    def test_cursor_and_normalized_discovery_preserve_line_and_identity(self):
+        folder = self.root / "cursor"
+        self.write("cursor/one.jsonl", [
+            {"type": "turn_ended", "status": "completed"},
+            {"role": "user", "message": {"content": [{"type": "text", "text": "Actually fix it."}]}},
+            {"role": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {}}]}},
+        ])
+        self.write("cursor/two.jsonl", [self.event(content="Also add a test.")])
+        report = ds.mine_sessions({"activity_db": False, "discovery_roots": {"cursor": str(folder)}})
+        self.assertEqual(report["counts"]["complete_documents"], 2)
+        incident = next(i for i in report["incidents"] if i["signal"] == "correction_heuristic")
+        self.assertEqual(incident["session_id"], "unknown")
+        self.assertEqual(incident["evidence"][0]["line"], 2)
+
+    def test_recorded_metadata_and_turn_scoped_task(self):
+        path = self.write("codex.jsonl", [
+            {"type": "session_meta", "payload": {"id": "s", "git": {"commit_hash": "abcdef12"}}},
+            {"type": "turn_context", "payload": {"model": "a", "task_type": "review"}},
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "Also add tests."}},
+            {"type": "turn_context", "payload": {"model": "b"}},
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "Looks good."}},
+        ])
+        report = ds.mine_sessions(sources=[str(path)])
+        self.assertEqual([i["task"] for i in report["incidents"]], ["review", "unknown"])
+        self.assertEqual(report["incidents"][0]["revision"], "abcdef12")
+        path = self.write("codex-task.jsonl", [
+            {"type": "session_meta", "payload": {"id": "s", "task": "fix"}},
+            {"type": "turn_context", "payload": {"model": "a"}},
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "Also add tests."}},
+        ])
+        self.assertEqual(ds.mine_sessions(sources=[str(path)])["incidents"][0]["task"], "fix")
+        path = self.write("claude.jsonl", [
+            {"type": "user", "sessionId": "one", "message": {"content": "Also add tests."},
+             "effort": "high", "provider": "local", "taskType": "review", "gitBranch": "main"},
+        ])
+        incident = ds.mine_sessions(sources=[str(path)])["incidents"][0]
+        self.assertEqual((incident["effort"], incident["provider"], incident["task"], incident["revision"]),
+                         ("high", "local", "review", "unknown"))
+
     def test_locators_and_unknown_quality_without_raw_text(self):
         text = "Actually use sk-proj-SUPERSECRET instead of the old password."
         path = self.write("private.jsonl", [self.event(content=text)])
@@ -376,7 +435,7 @@ class SessionMiningTests(unittest.TestCase):
     def test_method_fingerprints_current_rules_and_scanner(self):
         path = self.write("one.jsonl", [self.event()])
         method = self.mine(path)["method"]
-        self.assertEqual(method["rules_version"], "2026-10-23.1")
+        self.assertEqual(method["rules_version"], "2026-12-16.1")
         self.assertEqual(method["scanner_sha256"], hashlib.sha256(Path(ds.__file__).read_bytes()).hexdigest())
 
     def test_repeated_distinct_feedback_without_ids_counts_occurrences_not_documents(self):

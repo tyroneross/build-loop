@@ -19,11 +19,16 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .daydream_sessions import _label
+else:
+    from daydream_sessions import _label
+
 SCHEMA = 'build-loop.daydream-benchmark.v1'
 REPORT_SCHEMA = 'build-loop.daydream-sessions.v1'
 SIGNALS = {'correction_heuristic', 'new_scope_heuristic', 'positive_feedback_heuristic',
            'tool_error_observed', 'test_pass_observed', 'test_fail_observed'}
-DIMENSIONS = ('host', 'provider', 'model', 'effort', 'harness', 'project', 'task', 'session_id')
+DIMENSIONS = ('host', 'provider', 'model', 'effort', 'harness', 'project', 'task', 'session_id', 'revision')
 
 
 def _json(value):
@@ -62,7 +67,9 @@ def _assessment_metadata(report: dict, segment: dict) -> list[dict]:
                       'user_prompt' if criterion in ('intent_clarity', 'constraints') else
                       'artifact' if criterion in ('code', 'integration', 'ui') else 'assistant_response')
             decisions.append({'criterion': criterion, 'target': target, 'verdict': decision['verdict'], 'citations': citations})
-        result.append({'packet_id': assessment['packet_id'], 'incident_id': assessment['incident_id'],
+        dimensions = assessment.get('dimensions', {})
+        result.append({'task': _label(dimensions.get('task')), 'revision': _label(dimensions.get('revision')),
+                       'packet_id': assessment['packet_id'], 'incident_id': assessment['incident_id'],
                        'reviewer': _string(assessment.get('reviewer'))[:120], 'decisions': decisions,
                        'observational_only': True, 'quality': None, 'routing_promotion': False})
     return result
@@ -98,7 +105,8 @@ def evidence_rows(report: dict) -> list[dict]:
                     locator['timestamp'] = timestamp
                 except ValueError:
                     pass
-            refs.append(locator)
+            if locator not in refs:
+                refs.append(locator)
         if not refs:
             raise ValueError('Segment evidence required')
         signals = {k: v for k, v in segment.get('signals', {}).items()
@@ -151,17 +159,21 @@ def _atomic(path: Path, content: str):
 
 def export_report(report: dict, output_dir: str | Path, source_id='daydream-sessions') -> dict:
     """Write a stable snapshot plus separate connector; never edit Lab config."""
+    return export_rows(evidence_rows(report), report.get('documents', []), output_dir, source_id)
+
+
+def export_rows(rows, documents, output_dir, source_id):
+    """Share connector, manifest and receipt handling across observational cohorts."""
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', source_id):
         raise ValueError('Invalid connector source_id')
     root = Path(output_dir).expanduser().resolve()
-    rows = evidence_rows(report)
     content = ''.join(_json(row) + '\n' for row in rows)
     path, config_path = root / 'evidence.jsonl', root / 'connector.json'
     _atomic(path, content)
     config = {'sources': [{'id': source_id, 'adapter': 'model-log', 'path': str(path)}]}
     _atomic(config_path, _json(config) + '\n')
     source_refs = [{'path': doc['path'], 'sha256': doc['sha256']}
-                   for doc in report.get('documents', [])
+                   for doc in documents
                    if doc.get('status') in ('complete', 'partial') and doc.get('sha256')]
     # Segment locators are capped by the miner; retain the full document manifest
     # for source freshness, including documents beyond those first few locators.
@@ -256,10 +268,22 @@ def main():
     parser.add_argument('--source-id', default='daydream-sessions')
     parser.add_argument('--import-lab', type=Path)
     parser.add_argument('--db', type=Path)
+    parser.add_argument('--outcomes', type=Path, action='append', default=[],
+                        help='Independent task-specific check receipt (repeatable, requires --repo)')
+    parser.add_argument('--repo', type=Path, help='Local Git repository containing the tested commit')
     args = parser.parse_args()
     if args.db and not args.import_lab:
         parser.error('--db requires --import-lab')
-    receipt = export_report(json.loads(args.report.read_text()), args.output_dir, args.source_id)
+    report = json.loads(args.report.read_text())
+    if args.outcomes:
+        if not args.repo:
+            parser.error('--outcomes requires --repo')
+        if __package__:
+            from .daydream_outcomes import attach_outcomes
+        else:
+            from daydream_outcomes import attach_outcomes
+        report = attach_outcomes(report, args.outcomes, args.repo)
+    receipt = export_report(report, args.output_dir, args.source_id)
     if args.import_lab:
         receipt = import_export(receipt, args.import_lab, args.db)
     print(json.dumps(receipt, indent=2))

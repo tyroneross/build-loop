@@ -86,7 +86,7 @@ def _event_text(event):
                      and isinstance(block.get('text'), str))
 
 
-def _load_document(ref, remaining, on_read):
+def _load_document(ref, remaining, on_read, host):
     path = Path(ref['path']).expanduser()
     if not path.is_absolute() or any(p.is_symlink() for p in (path, *path.parents)):
         raise ValueError('noncanonical_source')
@@ -95,6 +95,8 @@ def _load_document(ref, remaining, on_read):
         raise ValueError('stale_source')
     if rows and rows[0].get('schema') == sessions.NORMALIZED_SCHEMA:
         events = sessions._normalized_events(rows)
+    elif host == 'cursor':
+        events = sessions._cursor_events(rows)
     elif rows and isinstance(rows[0].get('event'), dict):
         events = sessions._harness_events(rows)
     else:
@@ -137,9 +139,11 @@ def build_review_packets(report: dict, max_packets=8, max_chars=24000) -> dict:
     budget = {'consumed': 0}
     def charge(size):
         budget['consumed'] += size
-    selected = 0
+    by_event = {}
+    merged = 0
+    attempted = 0
     for incident in candidates:
-        if selected >= max_packets:
+        if attempted >= max_packets + len(by_event) * (len(SIGNALS) - 1):
             break
         key = incident.get('incident_id')
         if not isinstance(key, str) or not re.fullmatch(r'[a-f0-9]{64}', key) or key in seen:
@@ -148,8 +152,8 @@ def build_review_packets(report: dict, max_packets=8, max_chars=24000) -> dict:
                 result['gaps'].append(gap)
             result['truncated'] = True
             continue
-        selected += 1
         seen.add(key)
+        attempted += 1
         try:
             ref = incident['evidence'][0]
             source = documents.get(ref['path'])
@@ -161,7 +165,7 @@ def build_review_packets(report: dict, max_packets=8, max_chars=24000) -> dict:
             if cachekey not in cache:
                 if budget['consumed'] >= 64 << 20:
                     raise ValueError('source_byte_budget')
-                events, size = _load_document(ref, (64 << 20) - budget['consumed'], charge)
+                events, size = _load_document(ref, (64 << 20) - budget['consumed'], charge, source.get('host'))
                 cache[cachekey] = events
             events = cache[cachekey]
             feedback_index = next((i for i, (line, _) in enumerate(events) if line == ref['line']), None)
@@ -170,11 +174,24 @@ def build_review_packets(report: dict, max_packets=8, max_chars=24000) -> dict:
             feedback = events[feedback_index][1]
             if feedback.get('type') != 'user' or feedback.get('isMeta') or incident['signal'] not in sessions._signals(feedback):
                 raise ValueError('feedback_signal_mismatch')
+            # One source message can carry multiple heuristic tags. Keep all
+            # incident locators without repeating the full private context.
+            event_key = (ref['sha256'], ref['line'])
+            if event_key in by_event:
+                aliases = by_event[event_key].setdefault('related_incidents', [])
+                aliases.append({'incident_id': key, 'signal': incident['signal']})
+                if len(_dump(result)) + 128 > max_chars:
+                    aliases.pop()
+                    break
+                merged += 1
+                continue
+            if len(result['packets']) >= max_packets:
+                break
             assistant_index = next((i for i in range(feedback_index - 1, -1, -1)
                                     if events[i][1].get('type') == 'assistant' and _event_text(events[i][1])
                                     and not events[i][1].get('isMeta')), None)
             prompt_index = next((i for i in range((assistant_index if assistant_index is not None else feedback_index) - 1, -1, -1)
-                                 if events[i][1].get('type') == 'user' and _event_text(events[i][1])
+                                 if events[i][1].get('type') == 'user' and sessions.feedback_text(_event_text(events[i][1]))
                                  and not events[i][1].get('isMeta')), None)
             quote_data = []
             for role, index in (('preceding_user_prompt', prompt_index), ('preceding_assistant_response', assistant_index),
@@ -182,8 +199,11 @@ def build_review_packets(report: dict, max_packets=8, max_chars=24000) -> dict:
                 if index is None:
                     continue
                 line, event = events[index]
+                text = _event_text(event)
+                if event.get('type') == 'user':
+                    text = sessions.feedback_text(text)
                 quote_data.append({'excerpt_id': role, 'source': {'path': ref['path'], 'sha256': ref['sha256'], 'line': line},
-                                   **redact_excerpt(_event_text(event))})
+                                   **redact_excerpt(text)})
             packet = {'packet_id': key, 'incident_id': key, 'signal': incident['signal'],
                       'dimensions': {dimension: sessions._label(incident.get(dimension)) for dimension in sessions.DIMENSIONS},
                       'quote_data': quote_data, 'source_coverage': source['status'], 'context_truncated': True,
@@ -195,6 +215,7 @@ def build_review_packets(report: dict, max_packets=8, max_chars=24000) -> dict:
                 result['truncated'] = True
                 break
             result['packets'].append(packet)
+            by_event[event_key] = packet
         except (ValueError, OSError, KeyError, TypeError, StopIteration) as error:
             reason = str(error)
             if not re.fullmatch(r'[a-z_]{1,80}', reason):
@@ -203,7 +224,10 @@ def build_review_packets(report: dict, max_packets=8, max_chars=24000) -> dict:
             if len(_dump(result | {'gaps': result['gaps'] + [gap]})) + 128 <= max_chars:
                 result['gaps'].append(gap)
             result['truncated'] = True
-    result['omitted_candidates'] = max(0, len(candidates) - len(result['packets']) - len(result['gaps']))
+    # Bind decisions to the exact context reviewed, including merged aliases.
+    for packet in result['packets']:
+        packet['packet_id'] = hashlib.sha256(_dump(packet).encode()).hexdigest()
+    result['omitted_candidates'] = max(0, len(candidates) - merged - len(result['packets']) - len(result['gaps']))
     result['truncated'] = result['truncated'] or bool(result['omitted_candidates'])
     return result
 
@@ -254,13 +278,13 @@ def validate_assessment(assessment: dict, packet: dict, *, verified_oracles: dic
                 raise ValueError('Unrecognized citation')
         if verdict != 'unknown' and not valid:
             raise ValueError('Non-unknown verdict needs cited evidence')
-        if verdict == 'pass':
-            required = {'evidence_sufficiency': {'artifact_test', 'integration_test', 'rendered_ui', 'accessibility_test', 'task_oracle'},
+        if verdict == 'pass' or (verdict == 'fail' and criterion in ('code', 'integration', 'ui')):
+            required = {'evidence_sufficiency': {'artifact_test', 'integration_test', 'runtime_test', 'rendered_ui', 'accessibility_test', 'task_oracle'},
                         'code': {'artifact_test', 'task_oracle'},
-                        'integration': {'integration_test', 'task_oracle'},
+                        'integration': {'integration_test', 'runtime_test', 'task_oracle'},
                         'ui': {'rendered_ui', 'accessibility_test', 'task_oracle'}}
             if criterion in required and not (oracle_kinds & required[criterion]):
-                raise ValueError('Artifact PASS requires independent task-specific oracle')
+                raise ValueError(f'Artifact {verdict.upper()} requires independent task-specific oracle')
             # Textual criteria need their corresponding evidence, not a tool-status assertion.
             ids = {item.get('excerpt_id') for item in valid}
             if criterion in ('intent_clarity', 'constraints') and 'preceding_user_prompt' not in ids:

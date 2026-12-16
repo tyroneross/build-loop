@@ -67,6 +67,16 @@ def test_scope_budget_and_symlink_are_visible(repo):
     assert not any(d["path"].endswith("z.md") for d in full["manifest"])
 
 
+@pytest.mark.parametrize("incremental", [False, True])
+@pytest.mark.parametrize(("content", "reason"), [(b"a\0b", "binary"), (b"\xff", "invalid_utf8")])
+def test_rejected_text_reports_reason(repo, incremental, content, reason):
+    path = tracked(repo, "invalid.md", "")
+    path.write_bytes(content)
+    report = daydream.scan([repo], incremental=incremental)
+    assert report["coverage"]["gaps"] == [{"path": str(path), "reason": reason}]
+    assert report["manifest"] == []
+
+
 def test_incremental_prioritizes_changes_and_revalidates_content(repo):
     for name in ["a.md", "b.md", "z.md"]:
         tracked(repo, name, "old [x](missing)" if name == "z.md" else "old content")
@@ -314,3 +324,19 @@ def test_manifest_total_budget_and_root_reason(repo):
     sub.mkdir()
     rejected = daydream.scan([sub])
     assert rejected["coverage"]["gaps"][0]["reason"] == "root must be the Git repository root"
+
+
+def test_missing_tracked_file_keeps_gap_without_spending_read_and_recovers(repo):
+    missing = tracked(repo, "a.md", "original")
+    available = tracked(repo, "b.md", "live")
+    first = daydream.scan([repo], incremental=True)
+    missing.unlink()
+    for _ in range(2):
+        first = daydream.scan([repo], previous=first, max_files=1)
+        assert first["coverage"]["gaps"] == [{"path": str(missing), "reason": "FileNotFoundError"}]
+        assert first["manifest"][0]["path"] == str(available)
+        assert "a.md" not in first["checkpoint"]["roots"][str(repo)]["observed"]
+    missing.write_text("restored")
+    restored = daydream.scan([repo], previous=first, max_files=1)
+    assert restored["manifest"][0]["sha256"] == daydream.digest(b"restored")
+    assert restored["coverage"]["gaps"] == [{"reason": "incremental_deferred", "files": 1}]

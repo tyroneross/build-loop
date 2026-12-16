@@ -16,7 +16,7 @@ Format spec + drift gate: `architecture/README.md`.
 
 <!-- ARCH_COMPONENTS_START -->
 <!-- run: python3 scripts/architecture_diagram/generate.py -->
-**29 agents · 58 skills · 498 scripts · 9 hooks** (auto-discovered bcc8246c)
+**29 agents · 58 skills · 502 scripts · 9 hooks** (auto-discovered 771c52d9)
 
 <details><summary>agents</summary>
 
@@ -227,7 +227,11 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/dashboard_projection.py`
 - `scripts/data_plane.py`
 - `scripts/daydream.py`
+- `scripts/daydream_acceptance.py`
+- `scripts/daydream_assess.py`
 - `scripts/daydream_benchmark.py`
+- `scripts/daydream_lifecycle.py`
+- `scripts/daydream_outcomes.py`
 - `scripts/daydream_review.py`
 - `scripts/daydream_sessions.py`
 - `scripts/db.py`

@@ -44,8 +44,8 @@ or an existing destination.
 
 Use `scripts/daydream_sessions.py --help` for explicit source and configuration
 arguments. Native Claude/Codex parsing reuses the existing transcript adapter;
-RossLabs reads the harness's native event log. Other hosts require a supported
-export or a versioned normalized event stream. Default host discovery reports
+RossLabs reads the harness's native event log. Cursor accepts native role/message JSONL with text and assistant tool-use blocks.
+Muse and Antigravity need versioned normalized exports. Default host discovery reports
 path availability; it does not prove ingestion.
 
 ```sh
@@ -65,7 +65,7 @@ format contract if the installed version differs.
 Normalized JSONL is one `daydream.session-event.v1` object per event, with explicit
 `session_id`, `role` (`metadata`, `user`, `assistant`, `tool_result`), `content`, and
 optional recorded model/effort/project/task/harness. This format is an import
-contract; it does not claim native Muse/Antigravity/Cursor decoder coverage.
+contract; it keeps unsupported Muse and Antigravity formats visible as gaps.
 
 Reviewers read only the generated redacted digests. Return cited pass/fail/unknown
 decisions for prompt clarity, constraints, correction versus scope, response
@@ -90,6 +90,29 @@ These are observational signals with recording and task-selection bias. Compare
 matched tasks/harnesses/revisions in Benchmark Lab before proposing model routes.
 Never convert mention counts or positive wording into calibrated scores.
 
+## Review recurring evidence
+
+Use the same source configuration and previous run receipt throughout the pass.
+Select native Cursor JSONL with host cursor and format native. A source can
+declare a recorded task and revision when both apply to the entire document.
+Keep absent dimensions unknown. Filter on event time before spending packet
+space. Omit --since when measuring historical coverage, including undated data.
+
+```sh
+python3 scripts/daydream_assess.py sessions.json --since "$PREVIOUS_COMPLETION" --previous-assessed "$PREVIOUS_ASSESSED" --output packets.json
+python3 scripts/daydream_assess.py sessions.json --since "$PREVIOUS_COMPLETION" --previous-assessed "$PREVIOUS_ASSESSED" --decisions decisions.json --output assessed-sessions.json
+```
+
+Supply a private JSON array with one object per reviewed packet. Use packet_id,
+reviewer and decisions. Each decision has criterion, verdict, rationale and
+citations such as [{"excerpt_id":"preceding_user_prompt"}]. Evaluate intent
+clarity, constraints and response fidelity where excerpts support them. Mark
+missing evidence unknown. Review classifier accuracy separately from answer
+quality. The second command regenerates packets to reject changed context.
+Pass additional --previous-assessed files to exclude earlier incident IDs.
+Only reviewed feedback and observed tool events enter the assessed segments.
+Keep personal and out-of-scope sources out of the selected input.
+
 ## Feed Benchmark Lab
 
 ```sh
@@ -100,6 +123,43 @@ python3 <build-loop>/scripts/daydream_benchmark.py <session-report.json> \
 The adapter uses the lab's existing local evidence contract and retains ungraded
 quality, cost and latency as null. Keep the import receipt. No production routing,
 controlled benchmark scores or deployment configuration changes automatically.
+
+For a verified acceptance lane, explicitly bind its tested commit to a reviewed
+incident. Use the checked-out tested revision and the actual run, task and lane.
+Only a matching typed lane can establish integration, runtime or UI evidence.
+A generic lane can supply an artifact test only when it tests that task.
+Independent validators can also supply a build-loop.daydream-outcome.v1
+receipt with a pass or fail, as exercised in scripts/test_daydream_benchmark.py.
+
+```sh
+python3 scripts/daydream_outcomes.py assessed-sessions.json --repo "$PROJECT" --tested-revision "$TESTED_SHA" --run-id "$RUN" --incident "$INCIDENT" --task "$TASK" --lane "$LANE" --kind artifact_test --output check.json
+python3 scripts/daydream_benchmark.py assessed-sessions.json --repo "$PROJECT" --outcomes check.json --output-dir "$EXPORT" --source-id "$SOURCE" --import-lab "$LAB"
+python3 "$LAB/scripts/evidence_lab.py" daydream
+```
+
+Repeat --outcomes for independent checks in the same repository. Omit --outcomes
+and --repo when checks are unavailable. Retain both import receipts and check
+that the identical retry adds zero. The Lab command reports distinct segments,
+source lines and review labels. Receipt-only task labels apply to the cited
+incident. They cannot label unrelated work in the same session.
+
+## Track experiments and recurrence
+
+Run the lifecycle inventory each pass. Reuse prior proposal IDs. Record stages
+only when supported by evidence. A lifecycle receipt documents an existing
+action and grants no authorization to activate changes.
+
+```sh
+python3 scripts/daydream_lifecycle.py --root "$RECURRING"
+python3 scripts/daydream_lifecycle.py --root "$RECURRING" record "$ID" implemented --evidence "$PROOF"
+```
+
+After actual adoption and verification record adopted, verified, then measured.
+Use a matched cohort with before and after objects containing failures and
+opportunities. Optional totals are storage_bytes, work_seconds, latency_ms
+and tokens with a named token_method. Compare equal exposure windows and
+record unknown when no denominator exists. Keep fixture and field results
+separate. Record rolled_back or rejected when appropriate.
 
 ## Evaluate and draft the smallest improvement
 
@@ -134,3 +194,28 @@ Exact hashing, token lookup and explicit heuristic ranking form the initial
 baseline. Consider [RRF](https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf),
 fingerprinting or [FTS5](https://www.sqlite.org/fts5.html) only when holdout
 retrieval and cost measurements justify the extra machinery.
+
+## Link actual development tasks after a scheduled pass
+
+After writing the completed run-receipt.json and matching latest.json, run this
+from Build Loop with RUN set to this heartbeat's dated run directory name.
+
+```sh
+python3 scripts/daydream_acceptance.py --recurring .build-loop/daydream/recurring --scheduled "$RUN"
+```
+
+The owner initializes the comparison once with --baseline in place of --scheduled
+and its argument. Keep that baseline. The four explicit roots supply run-scoped
+acceptance pairs. Never execute discovered commands. Verify the recorded goal,
+selection, changed inputs, lanes and evidence. Keep incomplete or stale tasks
+in the denominator. Missing run folders and tasks producing neither artifact
+remain unobservable. Run IDs identify projects' actual tasks, independently
+of transcript labels, tested Git revisions and model quality.
+
+Read acceptance/comparison.json after each of the first three distinct scheduled
+passes. Report gained and lost links, newly observed tasks with verified evidence
+over newly observed tasks, gaps, and Lab inserts and retry counts. When no new
+tasks exist report insufficient evidence. Show the full comparison here on pass
+three even if unchanged. Never count a retry, manual replay or baseline as a
+scheduled pass. Keep importing on future passes with individual dated snapshots.
+Report collection failures separately and retain earlier evidence.
