@@ -114,6 +114,9 @@ class ReviewTests(unittest.TestCase):
             for criterion in ('code', 'integration', 'ui', 'evidence_sufficiency'):
                 with self.subTest(criterion=criterion), self.assertRaisesRegex(ValueError, 'Artifact PASS'):
                     validate_assessment(assessment(packet, criterion), packet)
+                if criterion != 'evidence_sufficiency':
+                    with self.subTest(criterion=criterion), self.assertRaisesRegex(ValueError, 'Artifact FAIL'):
+                        validate_assessment(assessment(packet, criterion, 'fail'), packet)
                 result = validate_assessment(assessment(packet, criterion, 'unknown'), packet)
                 self.assertIsNone(result['quality'])
             result = validate_assessment(assessment(packet), packet)
@@ -156,3 +159,20 @@ class InvalidPacketTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_same_feedback_event_keeps_both_tags_without_repeating_context(tmp_path):
+    source = tmp_path / 'cursor.jsonl'
+    rows = [('user', 'Add search.'), ('user', '<hook_prompt hook_run_id="stop:12">Summary</hook_prompt>'),
+            ('assistant', 'Added search.'), ('user', 'Actually fix the limit. Also add the hash. Looks good.')]
+    source.write_text(''.join(json.dumps({'role': role, 'message': {'content': [
+        {'type': 'text', 'text': text}]}}) + '\n' for role, text in rows))
+    report = daydream_sessions.mine_sessions({'discover': False}, sources=[
+        {'path': str(source), 'format': 'native', 'host': 'cursor'}])
+    result = build_review_packets(report, max_packets=1)
+    assert len(result['packets']) == 1
+    packet = result['packets'][0]
+    assert packet['quote_data'][0]['text'] == 'Add search.'
+    assert {packet['incident_id'], packet['related_incidents'][0]['incident_id']} == {
+        item['incident_id'] for item in report['incidents']}
+    assert not result['truncated']

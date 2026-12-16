@@ -153,3 +153,71 @@ class PrivateParentTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_independent_outcomes_cli_and_stale_receipts(tmp_path):
+    import subprocess
+    import sys
+    import pytest
+    from daydream_outcomes import attach_outcomes
+
+    root = Path(__file__).resolve().parents[1]
+    revision = subprocess.check_output(['git', '-C', root, 'rev-parse', 'HEAD'], text=True).strip()
+    report = fixture()
+    source = tmp_path / 'source.jsonl'
+    source.write_text('{}\n')
+    segment = report['segments'][0]
+    segment['evidence'] = [{'path': str(source), 'line': 1, 'sha256': hashlib.sha256(source.read_bytes()).hexdigest()}]
+    segment.update(task='search', revision=revision, incident_ids=['a' * 64])
+    session = tmp_path / 'session.json'
+    session.write_text(json.dumps(report))
+    output = tmp_path / 'output'
+    command = [sys.executable, root / 'scripts/daydream_benchmark.py', session, '--output-dir', output, '--repo', root]
+    for kind in ['artifact_test', 'runtime_test', 'rendered_ui']:
+        path = tmp_path / (kind + '.json')
+        item = dict(schema='build-loop.daydream-outcome.v1', kind=kind, incident_id='a' * 64,
+                    session_id='session1', project='fixture', task='search', revision=revision,
+                    verified=True, task_specific=True, verdict='fail' if kind == 'rendered_ui' else 'pass',
+                    check='private-test-name')
+        path.write_text(json.dumps(item))
+        command.extend(['--outcomes', path])
+    receipt = json.loads(subprocess.check_output(command + ['--outcomes', path]))
+    row = json.loads(Path(receipt['evidence_path']).read_text())
+    assert 'private-test-name' not in row['answer']
+    assert row['quality'] is None
+    metadata = json.loads(row['answer'])
+    assert metadata['dimensions']['revision'] == revision
+    assert [(d['criterion'], d['verdict']) for a in metadata['assessments'] for d in a['decisions']] == [
+        ('code', 'pass'), ('integration', 'pass'), ('ui', 'fail')]
+    for change in [dict(task='other'), dict(verified=False), dict(revision='0' * 40), dict(task_specific=False)]:
+        path.write_text(json.dumps(item | change))
+        with pytest.raises(ValueError):
+            attach_outcomes(report, [path], root)
+    with pytest.raises(ValueError, match='changed since mining'):
+        import_export(receipt, LAB, tmp_path / 'unused.db')
+
+
+def test_outcome_can_fill_missing_identity_only_for_cited_incident(tmp_path):
+    import pytest
+    import subprocess
+    from daydream_outcomes import attach_outcomes
+
+    root = Path(__file__).resolve().parents[1]
+    revision = subprocess.check_output(['git', '-C', root, 'rev-parse', 'HEAD'], text=True).strip()
+    report = fixture()
+    segment = report['segments'][0]
+    segment['incident_ids'] = ['incident1', 'other']
+    report['incidents'] = [{'incident_id': 'incident1', 'evidence': segment['evidence']}]
+    path = tmp_path / 'check.json'
+    receipt = dict(schema='build-loop.daydream-outcome.v1', kind='integration_test', incident_id='incident1',
+                   session_id='session1', project='fixture', task='search', revision=revision,
+                   verified=True, task_specific=True, verdict='pass', check='lookup', source_sha256='a' * 64)
+    for line in [None, 5]:
+        path.write_text(json.dumps(receipt | dict(source_line=line)))
+        with pytest.raises(ValueError, match='exact incident'):
+            attach_outcomes(report, [path], root)
+    path.write_text(json.dumps(receipt | dict(source_line=4)))
+    result = json.loads(evidence_rows(attach_outcomes(report, [path], root))[0]['answer'])
+    assert result['dimensions']['task'] == result['dimensions']['revision'] == 'unknown'
+    assert result['assessments'][0]['task'] == 'search'
+    assert result['assessments'][0]['revision'] == revision

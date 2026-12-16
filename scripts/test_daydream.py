@@ -324,3 +324,19 @@ def test_manifest_total_budget_and_root_reason(repo):
     sub.mkdir()
     rejected = daydream.scan([sub])
     assert rejected["coverage"]["gaps"][0]["reason"] == "root must be the Git repository root"
+
+
+def test_missing_tracked_file_keeps_gap_without_spending_read_and_recovers(repo):
+    missing = tracked(repo, "a.md", "original")
+    available = tracked(repo, "b.md", "live")
+    first = daydream.scan([repo], incremental=True)
+    missing.unlink()
+    for _ in range(2):
+        first = daydream.scan([repo], previous=first, max_files=1)
+        assert first["coverage"]["gaps"] == [{"path": str(missing), "reason": "FileNotFoundError"}]
+        assert first["manifest"][0]["path"] == str(available)
+        assert "a.md" not in first["checkpoint"]["roots"][str(repo)]["observed"]
+    missing.write_text("restored")
+    restored = daydream.scan([repo], previous=first, max_files=1)
+    assert restored["manifest"][0]["sha256"] == daydream.digest(b"restored")
+    assert restored["coverage"]["gaps"] == [{"reason": "incremental_deferred", "files": 1}]

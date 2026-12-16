@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "d23ae2273cddb99aef35f00041665109c4a872cfbce0d324224668baa5e76685"
+    "content_sha256": "f2f6509f1ab5eff8b2880df48e85c6c5f57539b0e1967579371bc1f13358684a"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1313,7 +1313,10 @@
       "scripts/dashboard_projection.py": "Read-only projection of Build Loop phase, task, and agent run state.\"\"\"",
       "scripts/data_plane.py": "Run-scoped data-plane manifests for Build Loop worktree isolation.",
       "scripts/daydream.py": "Bounded, local evidence discovery. Scanning never applies recommendations.",
+      "scripts/daydream_assess.py": "Prepare a fresh private review or validate reviewer decisions for Lab export.\"\"\"",
       "scripts/daydream_benchmark.py": "Export observational Daydream segments to Benchmark Lab's local model-log API.",
+      "scripts/daydream_lifecycle.py": "Report recurring Daydream drafts and explicitly recorded deployment evidence.",
+      "scripts/daydream_outcomes.py": "Bind independently supplied check receipts to a recorded task and Git revision.\"\"\"",
       "scripts/daydream_review.py": "Private, bounded review digests from source-verified local coding sessions.",
       "scripts/daydream_sessions.py": "Bounded local session mining; observations never become model quality rankings.",
       "scripts/db.py": "psycopg-based DB helper for repo-local episodic memory scripts.",

@@ -4,7 +4,8 @@
 API: ``mine_sessions(config=None, *, sources=None) -> JSON-compatible dict``.
 ``sources`` overrides config.sources; a source is a path or a dict containing
 path, format (native|normalized|rosslabs), host and optional provider/model/effort/project/
-task/harness. Native Codex/Claude JSONL uses transcript_adapter. Other hosts must
+task/harness/revision. Native Codex/Claude JSONL uses transcript_adapter. Cursor
+role/message JSONL supports text and tool-use blocks. Other hosts must
 provide normalized JSONL: each row has schema ``daydream.session-event.v1``,
 session_id, role (user|assistant|tool_result|metadata), optional content (text),
 timestamp, event_id and dimension fields. Tool-result rows can supply is_error,
@@ -47,9 +48,9 @@ except ImportError:
 
 SCHEMA = "build-loop.daydream-sessions.v1"
 NORMALIZED_SCHEMA = "daydream.session-event.v1"
-RULES_VERSION = "2026-10-23.1"
+RULES_VERSION = "2026-12-16.1"
 SCANNER_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-DIMENSIONS = ("host", "provider", "model", "effort", "project", "task", "harness", "session_id")
+DIMENSIONS = ("host", "provider", "model", "effort", "project", "task", "harness", "session_id", "revision")
 HOSTS = ("codex", "claude", "cursor", "muse", "antigravity", "rosslabs")
 DEFAULTS = {"max_documents": 24, "max_bytes_per_document": 8 << 20,
             "max_total_bytes": 64 << 20, "max_events_per_document": 10000,
@@ -175,7 +176,7 @@ def discover_sources(config: dict | None = None) -> dict:
                                 suffix = Path(entry.name).suffix
                                 if suffix == ".jsonl":
                                     selected.append({"path": entry.path, "host": host,
-                                                     "format": "native" if host in {"codex", "claude"} else "rosslabs" if host == "rosslabs" else "normalized"})
+                                                     "format": "native" if host in {"codex", "claude", "cursor"} else "rosslabs" if host == "rosslabs" else "normalized"})
                                     record["selected_documents"] += 1
                                     if record["selected_documents"] >= host_cap:
                                         record["truncated"] = True
@@ -227,6 +228,7 @@ def _read_source(path: Path, byte_limit: int, event_limit: int, charge) -> tuple
 
 def _metadata(rows: list[dict], spec: dict, native: bool) -> tuple[list[dict], set[str]]:
     current = {key: spec.get(key) for key in DIMENSIONS}
+    session_task = spec.get("task")
     snapshots = []
     sessions: set[str] = set()
     for row in rows:
@@ -235,27 +237,41 @@ def _metadata(rows: list[dict], spec: dict, native: bool) -> tuple[list[dict], s
         if native:
             if row.get("type") in {"session_meta", "turn_context"}:
                 fields = dict(payload)
+                fields["task"] = payload.get("task_type") or payload.get("taskType") or payload.get("task")
                 fields["session_id"] = payload.get("session_id") or payload.get("id") if row.get("type") == "session_meta" else payload.get("session_id")
                 fields["effort"] = payload.get("effort") or payload.get("reasoning_effort")
-                fields["provider"] = payload.get("model_provider")
+                fields["provider"] = payload.get("model_provider") or payload.get("provider")
+                git = payload.get("git")
+                if isinstance(git, dict) and git.get("commit_hash"):
+                    fields["revision"] = git["commit_hash"]
                 if row.get("type") == "turn_context" and not fields["effort"]:
                     current["effort"] = "unknown"
                 if row.get("type") == "session_meta":
+                    session_task = fields.get("task_type") or fields.get("task") or spec.get("task")
                     fields["harness"] = payload.get("originator") or current.get("harness")
                     source = payload.get("source")
                     if source == "exec" or isinstance(source, dict) and "subagent" in source:
                         current["interaction_kind"] = "headless"
             else:
                 origin = row.get("_source") if isinstance(row.get("_source"), dict) else {}
-                fields = {"session_id": row.get("sessionId") or origin.get("session_id"), "model": message.get("model"),
-                          "effort": message.get("effort"), "cwd": row.get("cwd"),
+                fields = {"session_id": row.get("sessionId") or row.get("session_id") or origin.get("session_id"),
+                          "model": message.get("model") or row.get("model"),
+                          "effort": message.get("effort") or row.get("effort") or row.get("reasoningEffort"),
+                          "provider": message.get("provider") or row.get("provider"),
+                          "revision": row.get("gitCommit") or row.get("revision"),
+                          "task": row.get("task_type") or row.get("taskType"),
+                          "cwd": row.get("cwd"),
                           "harness": row.get("entrypoint")}
         else:
-            fields = row
+            fields = dict(row)
             if spec.get("host") and fields.get("host") not in {None, spec["host"]}:
                 raise SourceRejected("conflicting_host_identity")
         if native:
             fields["host"] = spec["host"]
+        if native and row.get("type") == "turn_context" and not fields.get("task") and not fields.get("task_type"):
+            current["task"] = session_task
+        if not fields.get("task") and fields.get("task_type"):
+            fields["task"] = fields["task_type"]
         for key in DIMENSIONS:
             if fields.get(key) is not None:
                 current[key] = fields[key]
@@ -313,6 +329,33 @@ def _harness_events(rows: list[dict]) -> list[tuple[int, dict]]:
     return events
 
 
+def _cursor_events(rows: list[dict]) -> list[tuple[int, dict]]:
+    """Cursor role/message JSONL. Keep physical line numbers across status records."""
+    events = []
+    for line, row in enumerate(rows, 1):
+        if row.get("type") == "turn_ended" and set(row) == {"type", "status"}:
+            continue
+        role = row.get("role")
+        message = row.get("message")
+        if (role not in ("user", "assistant") or not isinstance(message, dict)
+                or "schema" in row or row.get("host", "cursor") != "cursor"):
+            raise SourceRejected("unsupported_native_host")
+        blocks = message.get("content")
+        if not isinstance(blocks, list) or not blocks:
+            raise SourceRejected("unsupported_cursor_content")
+        for block in blocks:
+            if not isinstance(block, dict):
+                raise SourceRejected("unsupported_cursor_content")
+            if block.get("type") == "text" and isinstance(block.get("text"), str):
+                continue
+            if role == "assistant" and block.get("type") == "tool_use" and isinstance(block.get("input"), dict):
+                continue
+            raise SourceRejected("unsupported_cursor_block")
+        events.append((line, {"type": role, "message": message, "timestamp": row.get("timestamp"),
+                              "uuid": row.get("event_id"), "isMeta": row.get("isMeta") is True}))
+    return events
+
+
 def _native_events(data: bytes, expected_host: str | None, limit: int) -> tuple[str, list, dict]:
     # A private regular snapshot keeps canonical adapter behavior without a
     # second read/race against the user's live log. Deleted before return.
@@ -330,6 +373,42 @@ def _native_events(data: bytes, expected_host: str | None, limit: int) -> tuple[
                 raise SourceRejected("document_event_limit")
             events.append((event["_container"]["record_index"], event))
         return fmt, events, diagnostics
+
+
+GENERATED_PREFIX = re.compile(
+    r"^(?:<hook_prompt(?:\s|>)|# AGENTS\.md instructions(?: for [^\n]*)?\s*<INSTRUCTIONS>"
+    r"|This session is being continued from a previous conversation that ran out of context\."
+    r"|<skill>\s*<name>|\[rally\] handoff from |<task>Independent READ-ONLY code review)"
+)
+
+
+def feedback_text(text: str) -> str:
+    """Discard generated wrappers before scoring, retaining explicit human replies."""
+    text = text.lstrip().replace("\r\n", "\n")
+    if (text.startswith(META_PREFIXES) or GENERATED_PREFIX.match(text)
+            or AUTOMATION_BRIEF.match(text) or HEARTBEAT_BRIEF.fullmatch(text)):
+        return ""
+    if text.startswith("<send_user_message_question_reply>"):
+        body = text.partition(">")[2].partition("</send_user_message_question_reply>")[0]
+        try:
+            replies = json.loads(body)
+        except ValueError:
+            return ""
+        if not isinstance(replies, list):
+            return ""
+        return "\n".join(item["answer"] for item in replies
+                         if isinstance(item, dict) and isinstance(item.get("answer"), str))
+    if text.startswith("# Response annotations:") and "<response-annotations>" in text:
+        body, _, tail = text.partition("<response-annotations>")[2].partition("</response-annotations>")
+        try:
+            notes = json.loads(body)
+        except ValueError:
+            return tail
+        if isinstance(notes, list):
+            return "\n".join([item["annotation"] for item in notes
+                              if isinstance(item, dict) and isinstance(item.get("annotation"), str)] + [tail])
+        return tail
+    return text
 
 
 def _signals(event: dict) -> list[str]:
@@ -356,13 +435,10 @@ def _signals(event: dict) -> list[str]:
             if event.get("interaction_kind") == "headless":
                 continue
             text = block.get("text", "")
-            if not isinstance(text, str) or text.lstrip().startswith(META_PREFIXES):
+            if not isinstance(text, str):
                 continue
-            # Scheduled task envelopes are instructions, not human feedback.
-            # Anchor the full metadata header; ordinary corrections mentioning
-            # automation (or quoting a header later) must remain visible.
-            if (AUTOMATION_BRIEF.match(text.lstrip().replace("\r\n", "\n"))
-                    or HEARTBEAT_BRIEF.fullmatch(text.lstrip())):
+            text = feedback_text(text)
+            if not text:
                 continue
             # Quoted and fenced material is not owner feedback.
             text = re.sub(r"```.*?```", "", text, flags=re.S)
@@ -433,7 +509,12 @@ def mine_sessions(config: dict | None = None, *, sources: list[dict | str] | Non
             native = spec.get("format", "native") == "native"
             if spec.get("format", "native") not in {"native", "normalized", "rosslabs"}:
                 raise SourceRejected("unsupported_format")
-            if native:
+            if native and spec.get("host") == "cursor" and rows and rows[0].get("schema") == NORMALIZED_SCHEMA:
+                native = False
+            if native and spec.get("host") == "cursor":
+                events = _cursor_events(rows)
+                diagnostics = {}
+            elif native:
                 fmt, events, diagnostics = _native_events(data, spec.get("host"), limits["max_events_per_document"])
                 snapshot_bytes += len(data)
                 spec["host"] = fmt
@@ -483,7 +564,8 @@ def mine_sessions(config: dict | None = None, *, sources: list[dict | str] | Non
                     elif block.get("type") == "tool_result" and block.get("tool_use_id") in test_calls:
                         block["test_invocation"] = True
                 # Absent native session ids stay unknown; filename is not a session identity.
-                segment_id = _digest([dims, document["sha256"] if dims["session_id"] == "unknown" else None])
+                identity_dims = dims if dims["revision"] != "unknown" else {k: v for k, v in dims.items() if k != "revision"}
+                segment_id = _digest([identity_dims, document["sha256"] if dims["session_id"] == "unknown" else None])
                 segment_documents.setdefault(segment_id, set()).add(str(path))
                 locator = {"path": str(path), "sha256": document["sha256"], "line": line,
                            "session_id": dims["session_id"], "timestamp": _label(event.get("timestamp"))}
