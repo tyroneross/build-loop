@@ -159,17 +159,21 @@ def _atomic(path: Path, content: str):
 
 def export_report(report: dict, output_dir: str | Path, source_id='daydream-sessions') -> dict:
     """Write a stable snapshot plus separate connector; never edit Lab config."""
+    return export_rows(evidence_rows(report), report.get('documents', []), output_dir, source_id)
+
+
+def export_rows(rows, documents, output_dir, source_id):
+    """Share connector, manifest and receipt handling across observational cohorts."""
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', source_id):
         raise ValueError('Invalid connector source_id')
     root = Path(output_dir).expanduser().resolve()
-    rows = evidence_rows(report)
     content = ''.join(_json(row) + '\n' for row in rows)
     path, config_path = root / 'evidence.jsonl', root / 'connector.json'
     _atomic(path, content)
     config = {'sources': [{'id': source_id, 'adapter': 'model-log', 'path': str(path)}]}
     _atomic(config_path, _json(config) + '\n')
     source_refs = [{'path': doc['path'], 'sha256': doc['sha256']}
-                   for doc in report.get('documents', [])
+                   for doc in documents
                    if doc.get('status') in ('complete', 'partial') and doc.get('sha256')]
     # Segment locators are capped by the miner; retain the full document manifest
     # for source freshness, including documents beyond those first few locators.

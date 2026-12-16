@@ -194,3 +194,28 @@ Exact hashing, token lookup and explicit heuristic ranking form the initial
 baseline. Consider [RRF](https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf),
 fingerprinting or [FTS5](https://www.sqlite.org/fts5.html) only when holdout
 retrieval and cost measurements justify the extra machinery.
+
+## Link actual development tasks after a scheduled pass
+
+After writing the completed run-receipt.json and matching latest.json, run this
+from Build Loop with RUN set to this heartbeat's dated run directory name.
+
+```sh
+python3 scripts/daydream_acceptance.py --recurring .build-loop/daydream/recurring --scheduled "$RUN"
+```
+
+The owner initializes the comparison once with --baseline in place of --scheduled
+and its argument. Keep that baseline. The four explicit roots supply run-scoped
+acceptance pairs. Never execute discovered commands. Verify the recorded goal,
+selection, changed inputs, lanes and evidence. Keep incomplete or stale tasks
+in the denominator. Missing run folders and tasks producing neither artifact
+remain unobservable. Run IDs identify projects' actual tasks, independently
+of transcript labels, tested Git revisions and model quality.
+
+Read acceptance/comparison.json after each of the first three distinct scheduled
+passes. Report gained and lost links, newly observed tasks with verified evidence
+over newly observed tasks, gaps, and Lab inserts and retry counts. When no new
+tasks exist report insufficient evidence. Show the full comparison here on pass
+three even if unchanged. Never count a retry, manual replay or baseline as a
+scheduled pass. Keep importing on future passes with individual dated snapshots.
+Report collection failures separately and retain earlier evidence.

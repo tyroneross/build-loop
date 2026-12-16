@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "f2f6509f1ab5eff8b2880df48e85c6c5f57539b0e1967579371bc1f13358684a"
+    "content_sha256": "d333536865a3a636b9e6f17e86dc7aad922af19739f007ab8e3356520e04b41c"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1313,6 +1313,7 @@
       "scripts/dashboard_projection.py": "Read-only projection of Build Loop phase, task, and agent run state.\"\"\"",
       "scripts/data_plane.py": "Run-scoped data-plane manifests for Build Loop worktree isolation.",
       "scripts/daydream.py": "Bounded, local evidence discovery. Scanning never applies recommendations.",
+      "scripts/daydream_acceptance.py": "Collect Build Loop task receipts without attributing them to transcript authors.\"\"\"",
       "scripts/daydream_assess.py": "Prepare a fresh private review or validate reviewer decisions for Lab export.\"\"\"",
       "scripts/daydream_benchmark.py": "Export observational Daydream segments to Benchmark Lab's local model-log API.",
       "scripts/daydream_lifecycle.py": "Report recurring Daydream drafts and explicitly recorded deployment evidence.",

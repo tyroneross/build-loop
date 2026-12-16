@@ -433,7 +433,7 @@ def test_selector_never_executes_manifest_command(tmp_path):
     assert not marker.exists()
 
 
-def test_result_receipt_requires_exact_selection_passes_and_evidence(tmp_path):
+def make_verified_pair(tmp_path):
     build_loop = tmp_path / ".build-loop"
     evidence_root = build_loop / "evidence"
     evidence_root.mkdir(parents=True)
@@ -505,6 +505,11 @@ def test_result_receipt_requires_exact_selection_passes_and_evidence(tmp_path):
         ),
         encoding="utf-8",
     )
+    return run_dir, selection, results, source, evidence, goal_path, manifest_path
+
+
+def test_result_receipt_requires_exact_selection_passes_and_evidence(tmp_path):
+    run_dir, selection, results, source, evidence, goal_path, manifest_path = make_verified_pair(tmp_path)
     assert verify_results(tmp_path, expected_run_id="test-run")["verdict"] == "pass"
     missing_run_id = verify_results(tmp_path)
     assert any("expected_run_id is required" in error for error in missing_run_id["errors"])
