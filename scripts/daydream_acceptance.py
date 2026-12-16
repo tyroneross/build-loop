@@ -133,12 +133,19 @@ def main():
     args = parser.parse_args()
     base = args.recurring.resolve()
     latest = json.loads((base / 'latest.json').read_bytes())
-    roots = [Path(p).resolve() for p in latest['roots']]
+    roots = [Path(p) for p in latest['roots']]
     if len(roots) != 4 or {p.name for p in roots} != {
             'build-loop', 'build-loop-memory', 'prompt-model-benchmark-lab', 'rosslabs-agent-harness'}:
         raise ValueError('Unexpected Daydream roots')
     if any(p != base.parents[2].parent / p.name for p in roots):
         raise ValueError('Roots must be siblings of the selected Build Loop checkout')
+    for root in roots:
+        allowed = {root}
+        if root.name == 'rosslabs-agent-harness':
+            allowed.add(root.with_name('agent-harness'))
+        if root.resolve() not in allowed:
+            raise ValueError('Unexpected repository alias')
+    roots = [root.resolve() for root in roots]
     lab = next(p for p in roots if p.name == 'prompt-model-benchmark-lab')
     database = lab / 'data/local/evidence-lab/evidence.sqlite3'
     out = base / 'acceptance'

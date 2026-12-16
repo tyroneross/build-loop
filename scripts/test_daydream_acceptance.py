@@ -69,8 +69,10 @@ def test_scheduled_cli_counts_completed_receipts_once(tmp_path, monkeypatch):
     import daydream_acceptance as module
     roots = [tmp_path / name for name in ('build-loop', 'build-loop-memory',
                                          'prompt-model-benchmark-lab', 'rosslabs-agent-harness')]
-    for root in roots:
+    for root in roots[:-1]:
         root.mkdir()
+    (tmp_path / 'agent-harness').mkdir()
+    roots[-1].symlink_to(tmp_path / 'agent-harness', target_is_directory=True)
     base = roots[0] / '.build-loop/daydream/recurring'
     monkeypatch.setattr(module, 'feed', lambda *args: dict(added=0, retry_added=0))
     for i in (1, 2, 2, 3, 4, 5):
