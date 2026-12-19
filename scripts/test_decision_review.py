@@ -148,6 +148,9 @@ class DecisionReviewTests(unittest.TestCase):
                          "google")
         self.assertEqual(self.run_route(large_plan=True, available=["opus", "fable"])["unfilled"], 1)
         self.assertEqual(self.run_route(large_plan=True, policy="decision")["required"], 1)
+        for lead in ("openai", "anthropic", "google"):
+            r = self.run_route(lead=lead, intent="routine", large_plan=True, policy="decision")
+            self.assertEqual(r["required"], 1)
         self.assertEqual(self.run_route(large_plan=True, policy="explicit")["action"], "skip")
         r = self.run_route(lead="opus", large_plan=True, available=["neon", "astra", "sol", "fable"])
         self.assertEqual({x["model"] for x in r["reviewers"]},

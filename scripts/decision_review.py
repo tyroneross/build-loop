@@ -123,7 +123,7 @@ def route(request: dict, workdir: Path) -> dict:
     explicit = request.get("explicit") or request.get("method") in METHODS
     major = request.get("major", False)
     contested = request.get("contested", False)
-    large = request.get("large_plan", False) and policy in ("adaptive", "panel")
+    large = request.get("large_plan", False)
     relevant = intent != "routine" or large or major or contested or request.get("consequential")
     if not explicit and (policy in ("off", "explicit") or not relevant):
         return dict(result, action="skip", reviewers=[])
@@ -134,8 +134,9 @@ def route(request: dict, workdir: Path) -> dict:
     brief = _brief(request, method)
     key = hashlib.sha256(json.dumps([lead, method, brief], sort_keys=True).encode()).hexdigest()
     result["decision_id"] = key
+    expand_panel = large and policy in ("adaptive", "panel")
     replies = request.get("reviews", [])
-    if not isinstance(replies, list) or len(replies) > (3 if large else 2):
+    if not isinstance(replies, list) or len(replies) > (3 if expand_panel else 2):
         raise ValueError("Too many reviews for this policy")
     choices = _models(request.get("models", prefs.get("models", DEFAULT_MODELS)))
     providers = set()
@@ -151,7 +152,7 @@ def route(request: dict, workdir: Path) -> dict:
         if not any(_matches(pref, requested) for pref in choices) or not _matches(requested, actual):
             raise ValueError("Observed model does not match the selected review route")
         provider = _provider(actual)
-        if not provider or provider == lead or (not large and provider in providers):
+        if not provider or provider == lead or (not expand_panel and provider in providers):
             raise ValueError("Reviewer needs a distinct, observed provider")
         if _family(actual) in families:
             raise ValueError("Duplicate model family")
@@ -164,11 +165,11 @@ def route(request: dict, workdir: Path) -> dict:
         contested |= comparison != "agree"
 
     target = 2 if policy == "panel" or (policy == "adaptive" and (major or contested)) else 1
-    if large:
+    if expand_panel:
         target = 3
     remaining = target - len(replies)
     result.update(required=target, received=len(replies), received_providers=sorted(providers), reviewers=[])
-    if remaining < 0 or (large and remaining == 0 and len(providers) < 2):
+    if remaining < 0 or (expand_panel and remaining == 0 and len(providers) < 2):
         raise ValueError("Review count or provider diversity does not match the policy")
     if remaining <= 0:
         return dict(result, action="reconcile")
@@ -190,7 +191,7 @@ def route(request: dict, workdir: Path) -> dict:
                 break
     # Fill distinct providers first. Large plans may add a different family
     # from a represented provider, but three models must span at least two.
-    for allow_repeat in ([False, True] if large else [False]):
+    for allow_repeat in ([False, True] if expand_panel else [False]):
         for model, provider in candidates:
             if len(result["reviewers"]) == remaining:
                 break
