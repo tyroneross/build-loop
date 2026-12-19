@@ -31,10 +31,16 @@ class DecisionReviewTests(unittest.TestCase):
             options.setdefault("dispatched", [r["requested_model"] for r in options["reviews"]])
         return route({**self.request, **options}, self.cwd)
 
-    def reply(self, model="gemini-4-neon", disagree=False):
-        return dict(decision_id=self.run_route(explicit=True)["decision_id"], requested_model=model, observed_model=model,
-                    comparison="disagree" if disagree else "agree", status="completed",
-                    evidence="fixture:read-sample", finding="Check startup cost on cold reads")
+    def reply(self, model="gemini-4-neon", disagree=False, observed=None):
+        folder = self.config / "reviews"
+        folder.mkdir(exist_ok=True)
+        path = folder / f"review-{len(list(folder.iterdir()))}.json"
+        reply = dict(decision_id=self.run_route(explicit=True)["decision_id"], requested_model=model,
+                     observed_model=observed or model, comparison="disagree" if disagree else "agree",
+                     status="completed", evidence=str(path.relative_to(self.cwd)), source="fixture:sample",
+                     finding="Check startup cost on cold reads")
+        path.write_text(json.dumps(reply))
+        return reply
 
     def test_policy_and_explicit_override(self):
         for policy in ("decision", "adaptive", "panel"):
@@ -49,7 +55,11 @@ class DecisionReviewTests(unittest.TestCase):
         self.assertEqual(self.run_route(contested=True)["required"], 2)
 
     def test_blind_allowlist_and_method_switches(self):
-        blind = self.run_route(thread="Lead prefers SQLite", proposal="Lead prefers SQLite")
+        blind = self.run_route(thread="Lead prefers SQLite", proposal="Lead prefers SQLite",
+                               evidence="SQLite is best", facts="20000 documents")
+        self.assertEqual(blind["brief"]["facts"], "20000 documents")
+        self.assertNotIn("evidence", blind["brief"])
+        self.assertEqual(self.run_route(intent="data")["brief"]["evidence"], self.request["evidence"])
         self.assertNotIn("SQLite", json.dumps(blind))
         self.assertEqual(blind["method"], "blind")
         for intent, method in (("architecture", "adversarial"), ("pressure_test", "adversarial"),
@@ -123,7 +133,7 @@ class DecisionReviewTests(unittest.TestCase):
     def test_versioned_models_and_no_silent_substitutions(self):
         result = self.run_route(available=["claude-opus-5-5"])
         self.assertEqual(result["reviewers"][0]["model"], "claude-opus-5-5")
-        reply = {**self.reply("opus"), "observed_model": "claude-opus-5-5"}
+        reply = self.reply("opus", observed="claude-opus-5-5")
         self.assertEqual(self.run_route(reviews=[reply])["action"], "reconcile")
         with self.assertRaises(ValueError):
             self.run_route(models=["fable"], reviews=[reply])
@@ -166,7 +176,7 @@ class DecisionReviewTests(unittest.TestCase):
         r = self.run_route(models=models, available=models, policy="panel")
         self.assertEqual([m["model"] for m in r["reviewers"]], models)
         both = ["qwen3.6-27b", "qwen3.8:27b"]
-        self.assertEqual(self.run_route(models=both, available=both, policy="panel")["unfilled"], 1)
+        self.assertEqual(self.run_route(preferences=both, available=both, policy="panel")["unfilled"], 1)
         self.assertEqual(self.run_route(models=["gpt-oss:20b"], available=["gpt-oss:20b"])["action"],
                          "unavailable")
 
@@ -233,6 +243,66 @@ class DecisionReviewTests(unittest.TestCase):
         self.assertEqual(r["reviewers"], [dict(model=opaque, provider="deepseek")])
         self.assertEqual(self.run_route(models=["gpt-oss:20b"], available=["gpt-oss:20b"],
                          local_families={"gpt-oss:20b": "flint"})["action"], "unavailable")
+
+    def test_resume_waits_for_pending_routes_and_replaces_failed_ones(self):
+        req = dict(large_plan=True, dispatched=["neon", "opus", "fable"], reviews=[self.reply()])
+        waiting = self.run_route(**req)
+        self.assertEqual(waiting["action"], "wait")
+        self.assertEqual(waiting["pending"], ["fable", "opus"])
+        self.assertFalse(waiting["reviewers"])
+        req.update(reviews=[self.reply(), self.reply("opus")], available=["neon", "opus", "flint-1.1"])
+        result = self.run_route(**req, preferences=["neon", "opus", "fable", "flint-1.1"])
+        self.assertEqual(result["reviewers"][0]["model"], "flint-1.1")
+
+    def test_unsupported_family_does_not_block_fallbacks(self):
+        pool = ["studio-Endpoint", "opus"]
+        result = self.run_route(preferences=pool, available=pool, local_families={pool[0]: "unlisted"})
+        self.assertEqual(result["unknown_provider"], [pool[0]])
+        self.assertEqual(result["reviewers"][0]["model"], "opus")
+        result = self.run_route(preferences=pool, available=pool, local_families={pool[0]: "mistral"})
+        self.assertEqual(result["reviewers"][0]["provider"], "mistral")
+
+    def test_require_saved_result_and_reject_mismatches(self):
+        reply = self.reply()
+        (self.cwd / "outside.json").write_text(json.dumps(dict(reply, source="fixture")))
+        for edit in (dict(source="other session"), dict(evidence="x"), dict(evidence=".build-loop/reviews/missing.json"),
+                     dict(evidence=".build-loop/reviews/../../outside.json"), dict(finding="OK")):
+            with self.assertRaises(ValueError):
+                self.run_route(reviews=[{**reply, **edit}])
+        (self.cwd / reply["evidence"]).write_text(json.dumps(dict(reply, source="")))
+        with self.assertRaises(ValueError):
+            self.run_route(reviews=[reply])
+
+    def test_resolved_escalation_and_provider_gap(self):
+        done = self.run_route(reviews=[self.reply(), self.reply("opus")])
+        self.assertEqual((done["action"], done["received"]), ("reconcile", 2))
+        self.assertIn("Another provider", self.run_route(models=["opus", "fable"])["reason"])
+
+    def test_named_panel_rejects_duplicate_families_and_lead(self):
+        for pool in (["opus", "Opus", "fable"], ["opus", "claude-opus-5-5", "neon"],
+                     ["opus", "fable", "astra"], ["qwen3:4b", "mlx/Qwen3-8b"]):
+            with self.assertRaises(ValueError):
+                self.run_route(models=pool, available=pool)
+
+    def test_host_spellings_cannot_fill_two_seats_with_opus(self):
+        for alias in ("claude-4.6-opus-high-thinking", "cursor-claude-opus-5-5"):
+            pool = ["opus", alias, "neon"]
+            with self.assertRaises(ValueError):
+                self.run_route(models=pool, available=pool)
+            self.assertEqual(self.run_route(models=["opus"], available=[alias])["reviewers"][0]["model"],
+                             alias)
+            self.assertEqual(self.run_route(models=[alias], available=["opus"])["action"], "unavailable")
+            self.assertEqual(self.run_route(large_plan=True, preferences=pool, available=pool)["unfilled"], 1)
+
+    def test_host_mapped_origin_cannot_override_known_families(self):
+        model = "studio-Endpoint"
+        mapping = {model: dict(provider="microsoft", family="phi")}
+        args = dict(models=[model], available=[model], local_families=mapping)
+        self.assertEqual(self.run_route(**args)["reviewers"][0]["provider"], "microsoft")
+        mapping[model]["family"] = "gpt-oss"
+        self.assertEqual(self.run_route(**args)["action"], "unavailable")
+        mapping[model] = "llama"
+        self.assertEqual(self.run_route(**args)["reviewers"][0]["provider"], "meta")
 
     def test_host_attestation_requires_authorized_dispatch(self):
         for opts in (dict(available=[]), dict(dispatched=[]), dict(dispatched=["opus"])):

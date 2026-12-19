@@ -46,12 +46,12 @@ Example project preferences, with an optional local model as a fallback
 
 | User's job | Intent | Automatic method |
 |---|---|---|
-| Brainstorm options or make an open recommendation | `brainstorm`, `recommendation` | `blind` |
-| Choose an architecture, pressure-test weaknesses or challenge necessity | `architecture`, `pressure_test` | `adversarial` |
+| Brainstorm or answer an open question, including which architecture to choose | `brainstorm`, `recommendation` | `blind` |
+| Critique a proposed architecture, pressure-test weaknesses or challenge necessity | `architecture`, `pressure_test` | `adversarial` |
 | Check an approach, data, benchmark or conclusion | `approach`, `data` | `verification` |
 | Look up facts, report status or make routine reversible edits | `routine` | Skip unless requested or consequential |
 
-Classify meaning in context. “Brainstorm storage architectures” is blind.
+Classify meaning in context. “Which architecture should we use?” is an open recommendation. Start blind.
 “Find weaknesses in this storage architecture” is adversarial. “Does this
 measurement support that choice?” is verification. For a combined request,
 finish independent ideation before showing any design for critique. Treat a
@@ -72,22 +72,25 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
      "intent": "brainstorm",
      "question": "Which storage options support offline search?",
      "constraints": "Must work offline on a phone.",
-     "evidence": "The corpus has 20000 documents. Snapshot A.",
+     "facts": "The corpus has 20000 documents. Snapshot A.",
      "large_plan": true,
      "available": ["gemini-4-neon", "opus", "fable"]
    }
    ```
 
    Use the actual lead provider, especially on a multi-model host. Give neutral
-   facts, constraints and versioned evidence. Include `subject` with the proposed
-   approach or claims for adversarial and verification reviews. Set `explicit`
+   `facts` and `constraints` only. For blind review, the router withholds raw
+   `evidence`. Remove hints about the preferred answer from the question,
+   facts and constraints. For adversarial and verification reviews, include
+   the proposal or claims in `subject` and versioned sources in `evidence`. Set `explicit`
    on a direct request for an independent read. Set `major` for high-impact,
    hard-to-reverse choices, `contested` for material conflicting evidence and
    `consequential` for otherwise routine work that affects a significant decision.
    Per-run `policy` and `method` override project values. For “use Opus and
    Neon” pass `models: ["opus","neon"]`. This explicitly requests exactly
    those reviewers (one to three) even under stored `off`. Report missing
-   seats. Two seats require different providers. Three require distinct
+   seats. Exclude the lead provider and duplicate families from named panels.
+   Two seats require different providers. Three require distinct
    families across at least two providers. For “prefer Opus, otherwise Neon”
    pass `preferences: ["opus","neon"]` instead. Like saved `models`, these
    are ordered fallbacks and leave the policy in charge of the count.
@@ -95,9 +98,12 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
    Preserve exact local IDs including case in both selection and availability.
    Check the endpoint and model first. For an opaque ID, supply a trusted
    host mapping such as `local_families: {"studio-Endpoint":"deepseek"}`
-   only after checking the model card. Supported mappings are `deepseek`,
-   `flint`, `qwen`, `gemma` and `gpt-oss`. They cannot override recognized
-   origins. Report unknown providers. Weights on disk do not prove a model ran.
+   only after checking the model card. Built-in local families are `deepseek`,
+   `flint`, `qwen`, `gemma`, `mistral`, `llama` and `gpt-oss`. They cannot override recognized
+   origins. For another verified family supply both fields, for example
+   `local_families: {"studio-Endpoint":{"provider":"microsoft","family":"phi"}}`.
+   Use the same mapping for a local lead and its reviewers. Report unknown
+   providers. Weights on disk do not prove a model ran.
 
 2. Supply only reachable, permitted model IDs as `available`. Check the host's
    delegation, budget, read-only containment, data sharing and model-tier rules.
@@ -107,8 +113,8 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
    fill a seat. Use authorized native routes for providers outside that contract.
    If no route is authorized use an empty list. Do not send private inputs elsewhere.
 
-3. On `dispatch`, launch each selected reviewer using the host's existing
-   authorized worker or peer mechanism. Send **only** its returned `brief` in
+3. On `dispatch`, launch the selected reviewers in parallel when authorized
+   using the host's existing worker or peer mechanism. Send **only** its returned `brief` in
    a fresh context with no history or shared answers. Record the lead’s preliminary
    position privately before dispatch. For a blind assessment exclude leading
    summaries, draft files, prior rankings and prior diagnoses
@@ -117,18 +123,24 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
 
 4. Re-run the same input with `reviews` containing all completed replies.
    Include `dispatched` listing the exact routes actually launched for this
-   decision. Keep completed routes in the original authorized `available`
-   list. These records are host-reported. The host must inspect the runtime
-   result and evidence before submitting a reply. For
-   each reply include `decision_id` and `requested_model` from dispatch,
-   `observed_model` from the host, `status: "completed"`, a reference to the actual
-   result in `evidence`, and the substantive `finding`. Compare the result with
-   the preliminary position. Record `comparison` as `agree`, `disagree` or
-   `uncertain`. Material disagreements and uncertainty trigger adaptive escalation.
-   Never suppress dissent or accept a pending, truncated or empty reply. Keep requested and actual
-   models separate. Reject substitutions outside the permitted list. If a
-   route fails remove it from availability and try only permitted alternatives.
-   Never retry an unresolved access request. Stop at the returned reviewer count.
+   decision. Keep completed routes in the original authorized `available` list.
+   Inspect the runtime result. Save a separate JSON record for each completed
+   review under `.build-loop/reviews/<run-id>/` in the target project. Include
+   `decision_id` and `requested_model` from dispatch, `observed_model` from
+   the runtime, `status: "completed"`, the substantive `finding` and `source`
+   pointing to the actual runtime result or session. Use the same fields in the
+   reply and set `evidence` to that JSON file's project-relative path. The router
+   checks consistency with the file. The host attests to the source and must
+   respect data retention rules. If a record cannot be kept, report the gap.
+   Compare each finding with the preliminary position. Record `comparison`
+   as `agree`, `disagree` or `uncertain`. Material disagreements and uncertainty
+   trigger adaptive escalation unless the user specified exact reviewers.
+   Preserve dissent. Reject pending, truncated or empty replies. Keep requested
+   and actual models separate. Try only permitted alternatives.
+   On `wait`, collect the pending results without launching duplicate work.
+   If a dispatch fails or times out, remove that route from `available`
+   before asking for a replacement. Never retry an unresolved access request.
+   Stop at the returned reviewer count.
    Keep results local to this run. Reuse only for the same scope and evidence.
 
 5. On `reconcile`, weigh the findings against sources or a discriminating test.

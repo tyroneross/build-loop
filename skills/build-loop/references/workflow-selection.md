@@ -46,11 +46,12 @@ these are execution structures within that owner.
 ## Review decisions before committing to an approach
 
 On every path, including analysis without a diff, apply [decision review](decision-review.md)
-when the user asks for a second opinion, brainstorms options, challenges a premise,
-or needs a consequential recommendation, architecture choice or evidence check.
-Run it before presenting or acting on the recommendation. Reassess when the question
-or evidence changes mid-run. Skip routine work and reviewer sessions. This review
-does not replace implementation checks or expand authority.
+when preparing a large plan, brainstorming, pressure-testing a premise, checking
+evidence, making a consequential recommendation or responding to a request for
+a second opinion. Review before presenting or acting on the plan or recommendation.
+Reassess when the question or evidence changes. Skip reviewer sessions and
+routine work without a review request or significant consequences. Preserve all
+implementation checks and authority limits.
 
 ## Select the execution structure
 

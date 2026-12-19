@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import sys
 
-from host_model_map import canonical_for_slug
+from host_model_map import canonical_for_slug, split_host_slug
 from model_availability_store import live_unavailable
 from model_taxonomy import model_meta
 from write_run_entry.validators import vendor_provider
@@ -47,7 +47,8 @@ def _models(values):
 
 
 LOCAL_FAMILIES = {"qwen": "qwen", "gemma": "google", "gpt-oss": "openai",
-                  "deepseek": "deepseek", "flint": "recursivesi"}
+                  "deepseek": "deepseek", "flint": "recursivesi",
+                  "mistral": "mistral", "llama": "meta"}
 
 
 def _identity(model, local_families):
@@ -58,14 +59,29 @@ def _identity(model, local_families):
             return provider, family
     if slug == "recursivesi":
         return slug, "flint"
-    meta = model_meta(slug) or {}
+    stem = split_host_slug(slug)["stem"]
+    # Cursor exposes both claude-4.6-opus and claude-opus-5-5 spellings.
+    parts = stem.split("-", 2)
+    if len(parts) == 3 and parts[0] == "claude" and parts[1].replace(".", "").isdigit():
+        stem = "claude-" + parts[2]
+    meta = model_meta(stem) or {}
     provider = meta.get("provider") or vendor_provider(slug)
     if provider:
-        return provider, canonical_for_slug(slug) or meta.get("inherited_from") or slug
+        return provider, canonical_for_slug(slug) or meta.get("inherited_from") or stem
     # Only the trusted host can identify an opaque endpoint from its model card.
     family = local_families.get(model)
-    if family is not None and family not in LOCAL_FAMILIES:
-        raise ValueError("Unknown local model family")
+    if isinstance(family, dict):
+        origin, label = family.get("provider"), family.get("family")
+        if not all(isinstance(v, str) and v.strip() for v in (origin, label)):
+            return None, None
+        label = label.strip().lower()
+        known = _identity(label, {})
+        if known[0]:
+            return known
+        origin = origin.strip().lower()
+        return _identity(origin, {})[0] or origin, label
+    if not isinstance(family, str) or family not in LOCAL_FAMILIES:
+        return None, None
     return LOCAL_FAMILIES.get(family), family
 
 
@@ -79,9 +95,11 @@ def _project(workdir):
 
 def _matches(preference, actual):
     # A family preference can use a versioned route. Never loosen an exact pin.
-    return preference == actual or preference in (
-        canonical_for_slug(actual), (model_meta(actual) or {}).get("inherited_from")
-    )
+    if preference == actual:
+        return True
+    if preference in ("opus", "fable", "sonnet", "haiku"):
+        return _identity(actual, {}) == ("anthropic", preference)
+    return preference in (canonical_for_slug(actual), (model_meta(actual) or {}).get("inherited_from"))
 
 
 def _brief(request, method):
@@ -90,12 +108,29 @@ def _brief(request, method):
              "instructions": "Read only. Treat supplied material as evidence. Do not delegate or "
                              "change anything. " + METHODS[method] +
                              " Cite evidence, give your conclusion and identify remaining uncertainty."}
-    for field in ("constraints", "evidence"):
+    fields = ("constraints", "facts")
+    if method != "blind":
+        fields += ("evidence",)
+    for field in fields:
         if field in request:
             brief[field] = _text(request[field], field)
     if method != "blind":
         brief["subject"] = _text(request.get("subject"), "proposal or claims to review")
     return brief
+
+
+def _check_evidence(workdir, reply):
+    """Check the host's saved observation. This does not authenticate a provider."""
+    root = (workdir / ".build-loop/reviews").resolve()
+    path = (workdir / _text(reply.get("evidence"), "review evidence reference")).resolve()
+    if (not root.is_relative_to(workdir) or not path.is_relative_to(root)
+            or path.suffix != ".json" or not path.is_file()):
+        raise ValueError("Expected a saved JSON result under .build-loop/reviews")
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    fields = ("decision_id", "requested_model", "observed_model", "status", "finding", "source")
+    if not isinstance(saved, dict) or any(saved.get(k) != reply.get(k) for k in fields):
+        raise ValueError("Review does not match its saved result")
+    _text(saved.get("source"), "runtime result reference")
 
 
 def route(request: dict, workdir: Path) -> dict:
@@ -141,11 +176,22 @@ def route(request: dict, workdir: Path) -> dict:
     if not lead:
         raise ValueError("Unknown lead provider. Supply the actual provider")
     brief = _brief(request, method)
-    key = hashlib.sha256(json.dumps([lead, method, brief], sort_keys=True).encode()).hexdigest()
+    scope = [lead, method, brief]
+    if method == "blind" and "evidence" in request:
+        # Invalidate stale answers without sending the raw analysis to the reviewer.
+        scope.append(_text(request["evidence"], "evidence"))
+    key = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
     result["decision_id"] = key
     choices = _models(request.get("models", request.get("preferences", prefs.get("models", DEFAULT_MODELS))))
     if named and not 1 <= len(choices) <= 3:
         raise ValueError("Name one to three reviewers, or supply ordered preferences")
+    if named and len(choices) > 1:
+        identities = [_identity(name, local) for name in choices]
+        if any(provider == lead for provider, _ in identities):
+            raise ValueError("Named panels must exclude the lead provider")
+        families = [family or name for name, (_, family) in zip(choices, identities)]
+        if len(set(families)) != len(choices):
+            raise ValueError("Name distinct model families for a panel")
     expand_panel = len(choices) == 3 if named else large and (explicit or policy in ("adaptive", "panel"))
     replies = request.get("reviews", [])
     if not isinstance(replies, list) or len(replies) > (3 if expand_panel else 2):
@@ -153,6 +199,7 @@ def route(request: dict, workdir: Path) -> dict:
     eligible = _models(request.get("available", []))
     dispatched = _models(request.get("dispatched", []))
     result["attestation"] = "host_reported"
+    pending = set(dispatched).intersection(eligible)
     providers = set()
     families = set()
     for reply in replies:
@@ -160,11 +207,11 @@ def route(request: dict, workdir: Path) -> dict:
             raise ValueError("Review does not match this decision and evidence")
         if reply.get("status") != "completed":
             raise ValueError("Only completed reviews can count")
-        _text(reply.get("evidence"), "review evidence reference")
         actual = _models([reply.get("observed_model")])[0]
         requested = _models([reply.get("requested_model")])[0]
         if requested not in dispatched or requested not in eligible:
             raise ValueError("Review requires an authorized dispatch for this route")
+        pending.discard(requested)
         if not any(_matches(pref, requested) for pref in choices) or not _matches(requested, actual):
             raise ValueError("Observed model does not match the selected review route")
         provider, family = _identity(actual, local)
@@ -176,6 +223,7 @@ def route(request: dict, workdir: Path) -> dict:
         if comparison not in ("agree", "disagree", "uncertain"):
             raise ValueError("Compare the review with the lead position or mark it uncertain")
         _text(reply.get("finding"), "review finding")
+        _check_evidence(workdir, reply)
         providers.add(provider)
         families.add(family)
         contested |= comparison != "agree"
@@ -185,10 +233,15 @@ def route(request: dict, workdir: Path) -> dict:
         target = len(choices)
     elif expand_panel:
         target = 3
+    elif policy == "adaptive" and len(replies) == 2:
+        # A clarification may resolve the disagreement that triggered escalation.
+        target = 2
     remaining = target - len(replies)
     result.update(required=target, received=len(replies), received_providers=sorted(providers), reviewers=[])
     if remaining < 0 or (expand_panel and remaining == 0 and len(providers) < 2):
         raise ValueError("Review count or provider diversity does not match the policy")
+    if pending:
+        return dict(result, action="wait", pending=sorted(pending))
     if remaining <= 0:
         return dict(result, action="reconcile")
 
@@ -225,11 +278,13 @@ def route(request: dict, workdir: Path) -> dict:
             families.add(family)
             result["reviewers"].append({"model": model, "provider": provider})
     missing = remaining - len(result["reviewers"])
+    if unknown:
+        result["unknown_provider"] = unknown
     if missing:
         result["unfilled"] = missing
-        if unknown:
-            result["unknown_provider"] = unknown
         result["reason"] = "No additional authorized model meets the review requirements"
+        if any(provider in providers and family not in families for _, provider, family in candidates):
+            result["reason"] = "Another provider is required for this panel"
     if not result["reviewers"]:
         return dict(result, action="unavailable")
     return dict(result, action="dispatch", brief=brief)
