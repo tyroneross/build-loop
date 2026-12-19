@@ -2,6 +2,8 @@
 
 Apply this inside Build Loop, including follow-up turns. The lead owns the
 decision and dispatch. Reviewers get a fresh, read-only task and cannot delegate.
+For prior review requests, search the [Agent Review index](#agent-review-history)
+before starting a new review. Never include previous conclusions in a blind brief.
 
 ## Choose when to review
 
@@ -113,7 +115,11 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
    fill a seat. Use authorized native routes for providers outside that contract.
    If no route is authorized use an empty list. Do not send private inputs elsewhere.
 
-3. On `dispatch`, launch the selected reviewers in parallel when authorized
+3. Before saving any replies, run
+   `python3 "$PLUGIN_ROOT/scripts/agent_review.py" prepare` from the target
+   checkout when local storage is allowed. It protects both checkouts from
+   accidental staging and prints the results directory. Reserve `agent-review.json`
+   and `README.md` for the recorder. On `dispatch`, launch reviewers in parallel when authorized
    using the host's existing worker or peer mechanism. Send **only** its returned `brief` in
    a fresh context with no history or shared answers. Record the lead’s preliminary
    position privately before dispatch. For a blind assessment exclude leading
@@ -149,3 +155,57 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
    seat, report the gap and use any completed findings. Never claim independent
    verification of an unsupported result. On `skip` continue normally. Preserve
    research-only scope, pending verification and all existing approval rules.
+
+6. After resolving a review, [record its outcome](#agent-review-history)
+   and return the run README path with the decision. This also applies to
+   partial or unavailable reviews. Skip writes for opt-outs, read-only tasks
+   and projects that forbid storage. Report any recording failure separately.
+
+## Agent Review history
+
+Use `.build-loop/reviews/README.md` in the primary checkout as the index.
+For linked worktrees the recorder copies the referenced results to the primary
+checkout before archiving. Close out from the checkout that ran the review.
+Search by topic, method, date, model or revision. Follow the link to a run
+README for the decision and evidence. Check the reviewed revision before
+reusing a conclusion. Older evidence files without summaries stay in place.
+
+Choose a stable topic and a new run ID before dispatch, for example
+`2026-12-19-offline-search-01`. Keep result files together under that ID.
+Capture the full reviewed Git commit or range before making fixes. For
+uncommitted work, data or a plan, use the SHA-256 of the exact material.
+
+At closeout, run `python3 "$PLUGIN_ROOT/scripts/agent_review.py" record`
+from the target root. Pass one JSON object on stdin. This example assumes
+the indicated result already exists. Use the actual revision and findings.
+
+```json
+{
+  "run_id": "2026-12-19-offline-search-01",
+  "topic": "Offline search",
+  "method": "adversarial",
+  "status": "complete",
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "decision": "Keep the index on disk to avoid rebuilding it at launch.",
+  "findings": ["Rebuilding on every launch exceeded the cold-start budget."],
+  "follow_up": "Measure the first query on the oldest supported device.",
+  "results": ["2026-12-19-offline-search-01/opus.json"]
+}
+```
+
+Use `complete` only after reconciliation. It describes coverage, independent
+of whether the proposal passed. Use `partial` for missing seats and
+`unavailable` with an empty results list if none ran. Specify the gap in the
+findings. Supply one to five concise findings, a decision and a concrete
+follow-up or remaining uncertainty. Link only completed JSON results, relative
+to the reviews folder. Keep private prompts and credentials out of summaries.
+
+The recorder defaults to today's UTC date. Supply `date` as YYYY-MM-DD when
+backfilling. It assigns the next version within the topic. A repeated
+identical submission keeps its version. Use a new ID for changed findings.
+To rebuild the generated Markdown from the run records, run
+`python3 "$PLUGIN_ROOT/scripts/agent_review.py" index` in the project.
+
+Only the index and run READMEs enter the local review Git history.
+Inspect it with `git --git-dir=.build-loop/reviews/.history.git log --oneline`.
+It has no remote. The recorder leaves the project index and commits alone.

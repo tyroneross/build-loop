@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "a740e1da97c87159c8a43808472e516b4114c62f816d82ceb43aa4fc6c880d30"
+    "content_sha256": "4c2630d908f40eb36fdfb5ea95639c8d72154e683033622f3ab352ad82fad5a5"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1208,6 +1208,7 @@
       "scripts/agent_rally.py": "Host-neutral Rally Point CLI (G4 — cross-tool parity).",
       "scripts/agent_rally_watcher/__init__.py": "Embedded agent-rally-watcher namespace.\"\"\"",
       "scripts/agent_rally_watcher/watch.py": "Poll coordination status and print only state transitions.",
+      "scripts/agent_review.py": "Record private Agent Review summaries and rebuild the repository review index.\"\"\"",
       "scripts/airlock/airlock.py": "Foreign-repo instruction-file airlock. Runtime-neutral.",
       "scripts/airlock/grade.py": "Grade a rule set against the adversarial corpus. Prints confusion + misses.\"\"\"",
       "scripts/airlock/rules.py": "Covert-control detection for foreign agent-instruction files.",

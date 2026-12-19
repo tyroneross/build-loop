@@ -56,6 +56,12 @@ review”. [Choose when and how to review](skills/build-loop/references/decision
 The host needs an authorized route to each reviewer. A request alone never
 counts as a completed review.
 
+**Find an earlier review.** Ask “What did the agents flag about offline search?”
+or open `.build-loop/reviews/README.md` in the project. The [Agent Review
+index](skills/build-loop/references/decision-review.md#agent-review-history)
+links to the decision, findings, follow-up, exact revision and model results
+for each run. History stays on this machine.
+
 Workflow improvements must demonstrate user value against the same model using native tools. Evaluate result quality and user corrections alongside latency and token use; completing the workflow alone does not establish an improvement.
 
 It asks for confirmation only before a `git push` or production release, an irreversible deletion, or a major user-impacting decision. You can let it push a repo without asking by setting `autonomy.autoPush: true` in `.build-loop/config.json`.
