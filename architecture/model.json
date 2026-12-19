@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "d333536865a3a636b9e6f17e86dc7aad922af19739f007ab8e3356520e04b41c"
+    "content_sha256": "a740e1da97c87159c8a43808472e516b4114c62f816d82ceb43aa4fc6c880d30"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1323,6 +1323,7 @@
       "scripts/db.py": "psycopg-based DB helper for repo-local episodic memory scripts.",
       "scripts/db_substrate_lint.py": "db_substrate_lint.py — ADVISORY, WARN-only substrate-boundary lint.",
       "scripts/decision_log.py": "Append a sourced decision to a project's private running log.\"\"\"",
+      "scripts/decision_review.py": "Read-only decision routing for review_trigger --decision. The host owns dispatch.",
       "scripts/decision_surface.py": "decision_surface — the shared core behind every decision-surface variant.",
       "scripts/dedupe_run_ledger.py": "dedupe_run_ledger.py — one-shot repair for `.build-loop/state.json.runs[]`.",
       "scripts/deployment_policy.py": "Classify deployment commands against a repo-local build-loop policy.",

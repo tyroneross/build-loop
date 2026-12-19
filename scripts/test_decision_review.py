@@ -1,0 +1,141 @@
+# SPDX-FileCopyrightText: 2025-2026 Tyrone Ross, Jr <46267523+tyroneross@users.noreply.github.com>
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise the host boundary without credentials, network, or actual reviewer spend."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from decision_review import route  # noqa: E402
+
+
+class DecisionReviewTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cwd = Path(tmp.name)
+        self.config = self.cwd / ".build-loop"
+        self.config.mkdir()
+        self.request = dict(lead="codex", question="Which storage fits offline search?",
+                            intent="brainstorm", subject="Lead prefers SQLite",
+                            evidence="Read latency sample A", available=["opus", "neon", "fable", "astra"])
+
+    def run_route(self, **options):
+        return route({**self.request, **options}, self.cwd)
+
+    def reply(self, model="gemini-4-neon", disagree=False):
+        return dict(decision_id=self.run_route()["decision_id"], requested_model=model, observed_model=model,
+                    disagreement=disagree, finding="Check startup cost on cold reads")
+
+    def test_policy_and_explicit_override(self):
+        for policy in ("decision", "adaptive", "panel"):
+            self.assertEqual(self.run_route(policy=policy, intent="routine")["action"], "skip")
+        self.assertEqual(self.run_route(policy="explicit", major=True)["action"], "skip")
+        self.assertEqual(self.run_route(policy="explicit", explicit=True)["required"], 1)
+        self.assertEqual(self.run_route(policy="explicit", method="blind")["required"], 1)
+        self.assertEqual(self.run_route(policy="decision", major=True)["required"], 1)
+        self.assertEqual(self.run_route(policy="panel", skip=True)["action"], "skip")
+        self.assertEqual(self.run_route(policy="off", explicit=True)["action"], "skip")
+        self.assertEqual(self.run_route(intent="routine", consequential=True)["required"], 1)
+        self.assertEqual(self.run_route(contested=True)["required"], 2)
+
+    def test_blind_allowlist_and_method_switches(self):
+        blind = self.run_route(thread="Lead prefers SQLite", proposal="Lead prefers SQLite")
+        self.assertNotIn("SQLite", json.dumps(blind))
+        self.assertEqual(blind["method"], "blind")
+        for intent, method in (("architecture", "adversarial"), ("pressure_test", "adversarial"),
+                               ("approach", "verification"), ("data", "verification")):
+            result = self.run_route(intent=intent)
+            self.assertEqual(result["method"], method)
+            self.assertIn("SQLite", result["brief"]["subject"])
+        self.assertNotIn("subject", self.run_route(intent="data", method="blind")["brief"])
+        with self.assertRaises(ValueError):
+            self.run_route(intent="data", subject="")
+
+    def test_cross_provider_choices(self):
+        for lead, expected in (("codex", ["google", "anthropic"]),
+                               ("claude_code", ["google", "openai"]),
+                               ("gemini-4-neon", ["anthropic", "openai"]),
+                               ("Neon", ["anthropic", "openai"])):
+            r = self.run_route(lead=lead, policy="panel")
+            self.assertEqual([m["provider"] for m in r["reviewers"]], expected)
+        partial = self.run_route(major=True, available=["fable", "opus", "astra"])
+        self.assertEqual(partial["unfilled"], 1)
+        self.assertEqual(partial["reviewers"][0]["model"], "opus")
+        self.assertEqual(self.run_route(available=["astra"])["action"], "unavailable")
+        self.assertEqual(self.run_route(available=[])["action"], "unavailable")
+        self.assertEqual(self.run_route(lead="opus", available=["opus", "fable"])["action"], "unavailable")
+
+    def test_repo_preferences_and_open_model(self):
+        path = self.config / "config.json"
+        path.write_text(json.dumps({"decisionReview": {"policy": "explicit", "models": ["qwen3.6-27b"],
+                                                     "method": "adversarial"}}))
+        self.assertEqual(self.run_route()["action"], "skip")
+        r = self.run_route(explicit=True, available=["qwen3.6-27b"])
+        self.assertEqual(r["method"], "adversarial")
+        self.assertEqual(r["reviewers"][0]["model"], "qwen3.6-27b")
+        self.assertEqual(self.run_route(explicit=True)["action"], "unavailable")
+        r = self.run_route(policy="adaptive", method="blind", models=["fable"])
+        self.assertEqual(r["reviewers"][0]["model"], "fable")
+        self.assertEqual(r["method"], "blind")
+        path.write_text("broken")
+        with self.assertRaises(ValueError):
+            self.run_route()
+
+    def test_outage_falls_through_without_writing(self):
+        path = self.config / "model-availability.json"
+        before = json.dumps({"unavailable": [{"id": "opus", "recorded_at": time.time(), "ttl": 180}]})
+        path.write_text(before)
+        r = self.run_route(available=["opus", "fable"])
+        self.assertEqual(r["reviewers"][0]["model"], "fable")
+        self.assertEqual(path.read_text(), before)
+        path.write_text(before.replace("opus", "claude-opus-5-5"))
+        self.assertEqual(self.run_route(available=["opus"])["action"], "unavailable")
+
+    def test_escalate_once_then_reconcile(self):
+        first = self.reply(disagree=True)
+        self.assertEqual(self.run_route(reviews=[self.reply()])["action"], "reconcile")
+        r = self.run_route(reviews=[first])
+        self.assertEqual(r["reviewers"], [{"model": "opus", "provider": "anthropic"}])
+        self.assertNotIn(first["finding"], json.dumps(r["brief"]))
+        self.assertEqual(self.run_route(reviews=[first, self.reply("opus", True)])["action"], "reconcile")
+        self.assertEqual(self.run_route(policy="decision", reviews=[first])["action"], "reconcile")
+        self.assertEqual(self.run_route(available=[], reviews=[first])["action"], "unavailable")
+
+    def test_reject_stale_or_invalid_receipts(self):
+        first = self.reply()
+        for options in (dict(reviews=[first, first]), dict(reviews=[self.reply("astra")]),
+                        dict(reviews=[first], evidence="Changed"), dict(reviews=[first], method="verification"),
+                        dict(reviews=[self.reply("")]), dict(reviews=[self.reply("unknown")]),
+                        dict(lead="unknown"), dict(major="no"), dict(policy="guess"), dict(method="guess")):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.run_route(**options)
+
+    def test_versioned_models_and_no_silent_substitutions(self):
+        result = self.run_route(available=["claude-opus-5-5"])
+        self.assertEqual(result["reviewers"][0]["model"], "claude-opus-5-5")
+        reply = {**self.reply("opus"), "observed_model": "claude-opus-5-5"}
+        self.assertEqual(self.run_route(reviews=[reply])["action"], "reconcile")
+        with self.assertRaises(ValueError):
+            self.run_route(models=["fable"], reviews=[reply])
+        with self.assertRaises(ValueError):
+            self.run_route(reviews=[{**reply, "observed_model": "fable"}])
+        self.assertEqual(self.run_route(models=["claude-opus-5-5"], available=["opus"])["action"],
+                         "unavailable")
+
+    def test_cli_and_extension_removal(self):
+        cli = HERE / "review_trigger.py"
+        p = subprocess.run([sys.executable, str(cli), "--decision"], input=json.dumps(self.request),
+                           cwd=self.cwd, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(p.stdout), self.run_route())
+        self.assertEqual(list(self.config.iterdir()), [])
+        shutil.copy(cli, self.cwd)
+        p = subprocess.run([sys.executable, "-I", cli.name, "--json"], cwd=self.cwd,
+                           capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(p.stdout)["execution_profile"], "skip")

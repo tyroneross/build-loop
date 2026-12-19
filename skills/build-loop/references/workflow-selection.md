@@ -43,6 +43,15 @@ these are execution structures within that owner.
   their applicable contracts before acting; when the effect or required checks
   are uncertain, use adaptive orchestration.
 
+## Review decisions before committing to an approach
+
+On every path, including analysis without a diff, apply [decision review](decision-review.md)
+when the user asks for a second opinion, brainstorms options, challenges a premise,
+or needs a consequential recommendation, architecture choice or evidence check.
+Run it before presenting or acting on the recommendation. Reassess when the question
+or evidence changes mid-run. Skip routine work and reviewer sessions. This review
+does not replace implementation checks or expand authority.
+
 ## Select the execution structure
 
 | Structure | Use when | Execution |

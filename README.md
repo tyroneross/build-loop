@@ -43,6 +43,16 @@ $build-loop tests pass locally but fail in CI
 
 Build Loop selects the smallest sufficient workflow: direct execution for bounded work, a fixed chain for known steps, or adaptive assessment, planning, execution, review, iteration, and learning when uncertainty or risk requires it. Every path, including the lightest, keeps a review-and-iterate cycle and required checks. It resumes relevant incomplete work automatically and preserves unrelated work before starting fresh.
 
+### Get a second opinion
+
+Ask Build Loop to “brainstorm options blind”, “pressure-test this architecture” or
+“verify these results”. The default adaptive policy requests one independent
+provider for a decision and two for major stakes or material disagreement.
+Say “only review when I ask”, “use a panel”, “use Opus and Neon”, or “skip this
+review”. [Choose when and how to review](skills/build-loop/references/decision-review.md).
+The host needs an authorized route to each reviewer. A request alone never
+counts as a completed review.
+
 Workflow improvements must demonstrate user value against the same model using native tools. Evaluate result quality and user corrections alongside latency and token use; completing the workflow alone does not establish an improvement.
 
 It asks for confirmation only before a `git push` or production release, an irreversible deletion, or a major user-impacting decision. You can let it push a repo without asking by setting `autonomy.autoPush: true` in `.build-loop/config.json`.

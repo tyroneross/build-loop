@@ -441,6 +441,11 @@ def _try_native_cli(argv: list[str]) -> int | None:
 
 def main(argv: list[str] | None = None) -> int:
     effective_argv = list(sys.argv[1:] if argv is None else argv)
+    # A decision can precede any diff. Never replace a mandatory diff profile.
+    if effective_argv == ["--decision"]:
+        from decision_review import main as review_decision
+
+        return review_decision()
     native_rc = _try_native_cli(effective_argv)
     if native_rc is not None:
         return native_rc

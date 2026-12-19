@@ -36,6 +36,10 @@ research within an authorized build or maintenance task returns to that owner.
 
 4. **Review and present**: Read the generated packet, verify claims against the actual repo, adjust confidence if needed
 
+   Before presenting consequential conclusions or returning them for implementation,
+   run [decision review](../build-loop/references/decision-review.md) even when
+   research depth is none. Reuse the result for the same decision and evidence.
+
 5. **Archive**: Save to `.build-loop/research/YYYY-MM-DD-<topic>.md`. Reuse relevant
    prior packets after checking freshness and applicability; refresh facts that
    could change the decision. State unresolved contradictions and what evidence
