@@ -17,8 +17,17 @@ when the user asks to save it. Preserve other settings.
 | Use a panel | `panel` | Two for each relevant decision |
 | Skip this review | `skip: true` | None for this decision |
 
-A stored `off` disables automatic reviews. An explicit request can still ask
-for a review. A cancellation or per-run `off` takes priority. None of these
+For large plans, adaptive and panel request **three different model families**
+across at least two other providers. Set `large_plan: true` when the user calls
+the plan large or it has multiple coupled decisions with costly rework, such as
+a storage migration plus a rollout across clients. File count alone is insufficient.
+For a Codex lead, use Neon, Opus and Fable when authorized and available. Opus
+and Fable count as two models from one provider. For a Claude lead, try Neon,
+Astra and Sol. Report any shortfall. The lead provider is always excluded.
+
+A stored `off` disables automatic reviews. Asking for a specific method this
+turn counts as an explicit request, even under stored `off` or `explicit`.
+A saved method only changes how an eligible review runs. A cancellation or per-run `off` takes priority. None of these
 options waives a required plan, diff, safety or acceptance check.
 
 Example project preferences, with an optional local model as a fallback
@@ -28,7 +37,7 @@ Example project preferences, with an optional local model as a fallback
   "decisionReview": {
     "policy": "adaptive",
     "method": "auto",
-    "models": ["gemini-4-neon", "opus", "fable", "gpt-6-astra", "qwen3.6-27b"]
+    "models": ["gemini-4-neon", "opus", "fable", "gpt-6-astra", "qwen3.8:27b"]
   }
 }
 ```
@@ -64,7 +73,7 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
      "question": "Which storage options support offline search?",
      "constraints": "Must work offline on a phone.",
      "evidence": "The corpus has 20000 documents. Snapshot A.",
-     "major": true,
+     "large_plan": true,
      "available": ["gemini-4-neon", "opus", "fable"]
    }
    ```
@@ -76,7 +85,9 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
    hard-to-reverse choices, `contested` for material conflicting evidence and
    `consequential` for otherwise routine work that affects a significant decision.
    Optional per-run `policy`, `method` and ordered `models` override project values.
-   A named model list restricts candidates. A preference puts it first with
+   A named model list restricts candidates. For a local
+   route use an exact served ID such as `qwen3.8:27b` in both lists. Check the
+   endpoint and model first. Weights on disk do not prove a model ran. A preference puts it first with
    allowed fallbacks. Honor exact choices and report unavailable ones.
 
 2. Supply only reachable, permitted model IDs as `available`. Check the host's
@@ -89,19 +100,22 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
 
 3. On `dispatch`, launch each selected reviewer using the host's existing
    authorized worker or peer mechanism. Send **only** its returned `brief` in
-   a fresh context with no history or shared answers. For a blind assessment
-   exclude leading summaries, draft files, prior rankings and prior diagnoses
+   a fresh context with no history or shared answers. Record the lead’s preliminary
+   position privately before dispatch. For a blind assessment exclude leading
+   summaries, draft files, prior rankings and prior diagnoses
    from the evidence as well. Wait for the independent results before synthesis.
    A plan, queued message or model label is insufficient evidence of execution.
 
 4. Re-run the same input with `reviews` containing all completed replies. For
    each reply include `decision_id` and `requested_model` from dispatch,
-   `observed_model` from host
-   evidence, `finding` with supporting evidence and a boolean `disagreement`
-   when the finding could change the recommendation. Keep requested and actual
+   `observed_model` from the host, `status: "completed"`, a reference to the actual
+   result in `evidence`, and the substantive `finding`. Compare the result with
+   the preliminary position. Record `comparison` as `agree`, `disagree` or
+   `uncertain`. Material disagreements and uncertainty trigger adaptive escalation.
+   Never suppress dissent or accept a pending, truncated or empty reply. Keep requested and actual
    models separate. Reject substitutions outside the permitted list. If a
    route fails remove it from availability and try only permitted alternatives.
-   Never retry an unresolved access request. Stop at two independent providers.
+   Never retry an unresolved access request. Stop at the returned reviewer count.
    Keep results local to this run. Reuse only for the same scope and evidence.
 
 5. On `reconcile`, weigh the findings against sources or a discriminating test.

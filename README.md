@@ -48,6 +48,7 @@ Build Loop selects the smallest sufficient workflow: direct execution for bounde
 Ask Build Loop to “brainstorm options blind”, “pressure-test this architecture” or
 “verify these results”. The default adaptive policy requests one independent
 provider for a decision and two for major stakes or material disagreement.
+For large plans it requests three models across at least two other providers.
 Say “only review when I ask”, “use a panel”, “use Opus and Neon”, or “skip this
 review”. [Choose when and how to review](skills/build-loop/references/decision-review.md).
 The host needs an authorized route to each reviewer. A request alone never

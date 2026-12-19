@@ -45,9 +45,31 @@ def _models(values):
     return [ALIASES.get(name, name) for name in names]
 
 
+LOCAL_FAMILIES = {"qwen": "qwen", "gemma": "google", "gpt-oss": "openai"}
+
+
 def _provider(name):
     name = ALIASES.get(name.lower(), name)
+    # Keep the originating provider for local Ollama tags, including Studio models.
+    for family, provider in LOCAL_FAMILIES.items():
+        if name.startswith(family):
+            return provider
     return (model_meta(name) or {}).get("provider") or vendor_provider(name)
+
+
+def _family(model):
+    for family in LOCAL_FAMILIES:
+        if model.startswith(family):
+            return family
+    return canonical_for_slug(model) or (model_meta(model) or {}).get("inherited_from") or model
+
+
+def _project(workdir):
+    here = workdir.resolve()
+    for parent in (here, *here.parents):
+        if (parent / ".git").exists() or (parent / ".build-loop/config.json").is_file():
+            return parent
+    return here
 
 
 def _matches(preference, actual):
@@ -73,6 +95,7 @@ def _brief(request, method):
 
 def route(request: dict, workdir: Path) -> dict:
     """Choose the next independent seats, or end with an explicit disposition."""
+    workdir = _project(workdir)
     config = workdir / ".build-loop/config.json"
     settings = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
     if not isinstance(settings, dict) or not isinstance(settings.get("decisionReview", {}), dict):
@@ -83,10 +106,12 @@ def route(request: dict, workdir: Path) -> dict:
     policy = request.get("policy", prefs.get("policy", "adaptive"))
     if policy not in POLICIES:
         raise ValueError(f"Choose a policy from {', '.join(POLICIES)}")
-    for flag in ("skip", "explicit", "major", "contested", "consequential"):
+    for flag in ("skip", "explicit", "major", "large_plan", "contested", "consequential"):
         if flag in request and not isinstance(request[flag], bool):
             raise ValueError(f"{flag} must be boolean")
-    intent = request.get("intent", "routine")
+    if request.get("skip") or request.get("policy") == "off":
+        return {"policy": policy, "action": "skip", "reviewers": []}
+    intent = request.get("intent")
     if intent not in INTENTS:
         raise ValueError(f"Choose an intent from {', '.join(INTENTS)}")
     method = request.get("method", prefs.get("method", "auto"))
@@ -98,10 +123,9 @@ def route(request: dict, workdir: Path) -> dict:
     explicit = request.get("explicit") or request.get("method") in METHODS
     major = request.get("major", False)
     contested = request.get("contested", False)
-    relevant = intent != "routine" or major or contested or request.get("consequential")
-    if request.get("skip") or request.get("policy") == "off" or (
-        not explicit and (policy in ("off", "explicit") or not relevant)
-    ):
+    large = request.get("large_plan", False) and policy in ("adaptive", "panel")
+    relevant = intent != "routine" or large or major or contested or request.get("consequential")
+    if not explicit and (policy in ("off", "explicit") or not relevant):
         return dict(result, action="skip", reviewers=[])
 
     lead = _provider(_text(request.get("lead"), "lead provider or model ID"))
@@ -111,29 +135,41 @@ def route(request: dict, workdir: Path) -> dict:
     key = hashlib.sha256(json.dumps([lead, method, brief], sort_keys=True).encode()).hexdigest()
     result["decision_id"] = key
     replies = request.get("reviews", [])
-    if not isinstance(replies, list) or len(replies) > 2:
-        raise ValueError("Expected at most two independent reviews")
+    if not isinstance(replies, list) or len(replies) > (3 if large else 2):
+        raise ValueError("Too many reviews for this policy")
     choices = _models(request.get("models", prefs.get("models", DEFAULT_MODELS)))
-    seen = {lead}
+    providers = set()
+    families = set()
     for reply in replies:
         if not isinstance(reply, dict) or reply.get("decision_id") != key:
             raise ValueError("Review does not match this decision and evidence")
+        if reply.get("status") != "completed":
+            raise ValueError("Only completed reviews can count")
+        _text(reply.get("evidence"), "review evidence reference")
         actual = _models([reply.get("observed_model")])[0]
         requested = _models([reply.get("requested_model")])[0]
         if not any(_matches(pref, requested) for pref in choices) or not _matches(requested, actual):
             raise ValueError("Observed model does not match the selected review route")
         provider = _provider(actual)
-        if not provider or provider in seen:
+        if not provider or provider == lead or (not large and provider in providers):
             raise ValueError("Reviewer needs a distinct, observed provider")
-        if not isinstance(reply.get("disagreement"), bool):
-            raise ValueError("Indicate whether the review materially disagrees")
+        if _family(actual) in families:
+            raise ValueError("Duplicate model family")
+        comparison = reply.get("comparison")
+        if comparison not in ("agree", "disagree", "uncertain"):
+            raise ValueError("Compare the review with the lead position or mark it uncertain")
         _text(reply.get("finding"), "review finding")
-        seen.add(provider)
-        contested |= reply["disagreement"]
+        providers.add(provider)
+        families.add(_family(actual))
+        contested |= comparison != "agree"
 
     target = 2 if policy == "panel" or (policy == "adaptive" and (major or contested)) else 1
+    if large:
+        target = 3
     remaining = target - len(replies)
-    result.update(required=target, received=len(replies), reviewers=[])
+    result.update(required=target, received=len(replies), received_providers=sorted(providers), reviewers=[])
+    if remaining < 0 or (large and remaining == 0 and len(providers) < 2):
+        raise ValueError("Review count or provider diversity does not match the policy")
     if remaining <= 0:
         return dict(result, action="reconcile")
 
@@ -141,23 +177,36 @@ def route(request: dict, workdir: Path) -> dict:
     eligible = _models(request.get("available", []))
     unavailable, _, _ = live_unavailable(workdir)
     outages = _models(list(unavailable))
+    candidates = []
     for preference in choices:
-        if any(_matches(preference, m) for m in outages):
-            continue
         for model in eligible:
-            if not _matches(preference, model) or any(_matches(m, model) for m in outages):
+            if not _matches(preference, model):
+                continue
+            if any(_matches(m, model) or _matches(model, m) for m in outages):
                 continue
             provider = _provider(model)
-            if provider and provider not in seen:
-                seen.add(provider)
-                result["reviewers"].append({"model": model, "provider": provider})
+            if provider and provider != lead:
+                candidates.append((model, provider))
                 break
-        if len(result["reviewers"]) == remaining:
-            break
+    # Fill distinct providers first. Large plans may add a different family
+    # from a represented provider, but three models must span at least two.
+    for allow_repeat in ([False, True] if large else [False]):
+        for model, provider in candidates:
+            if len(result["reviewers"]) == remaining:
+                break
+            if provider in providers and not allow_repeat:
+                continue
+            if len(families) == 2 and len(providers | {provider}) < 2:
+                continue
+            if _family(model) in families:
+                continue
+            providers.add(provider)
+            families.add(_family(model))
+            result["reviewers"].append({"model": model, "provider": provider})
     missing = remaining - len(result["reviewers"])
     if missing:
         result["unfilled"] = missing
-        result["reason"] = "No additional authorized model from a distinct provider"
+        result["reason"] = "No additional authorized model meets the review requirements"
     if not result["reviewers"]:
         return dict(result, action="unavailable")
     return dict(result, action="dispatch", brief=brief)

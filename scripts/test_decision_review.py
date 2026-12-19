@@ -31,7 +31,8 @@ class DecisionReviewTests(unittest.TestCase):
 
     def reply(self, model="gemini-4-neon", disagree=False):
         return dict(decision_id=self.run_route()["decision_id"], requested_model=model, observed_model=model,
-                    disagreement=disagree, finding="Check startup cost on cold reads")
+                    comparison="disagree" if disagree else "agree", status="completed",
+                    evidence="fixture:read-sample", finding="Check startup cost on cold reads")
 
     def test_policy_and_explicit_override(self):
         for policy in ("decision", "adaptive", "panel"):
@@ -128,6 +129,65 @@ class DecisionReviewTests(unittest.TestCase):
             self.run_route(reviews=[{**reply, "observed_model": "fable"}])
         self.assertEqual(self.run_route(models=["claude-opus-5-5"], available=["opus"])["action"],
                          "unavailable")
+
+    def test_method_request_is_explicit_but_stored_method_is_not(self):
+        (self.config / "config.json").write_text(
+            '{"decisionReview":{"policy":"off","method":"blind"}}')
+        self.assertEqual(self.run_route()["action"], "skip")
+        self.assertEqual(self.run_route(intent="routine", method="blind")["action"], "dispatch")
+        self.assertEqual(self.run_route(method="blind", skip=True)["action"], "skip")
+
+    def test_large_plan_three_families_two_providers(self):
+        r = self.run_route(large_plan=True, available=["gemini-4-neon-high", "opus", "fable"])
+        self.assertEqual([m["model"] for m in r["reviewers"]], ["gemini-4-neon-high", "opus", "fable"])
+        replies = [self.reply(m["model"]) for m in r["reviewers"]]
+        done = self.run_route(large_plan=True, reviews=replies)
+        self.assertEqual(done["action"], "reconcile")
+        self.assertEqual(done["received_providers"], ["anthropic", "google"])
+        self.assertEqual(self.run_route(large_plan=True, reviews=replies[1:])["reviewers"][0]["provider"],
+                         "google")
+        self.assertEqual(self.run_route(large_plan=True, available=["opus", "fable"])["unfilled"], 1)
+        self.assertEqual(self.run_route(large_plan=True, policy="decision")["required"], 1)
+        self.assertEqual(self.run_route(large_plan=True, policy="explicit")["action"], "skip")
+        r = self.run_route(lead="opus", large_plan=True, available=["neon", "astra", "sol", "fable"])
+        self.assertEqual({x["model"] for x in r["reviewers"]},
+                         {"gemini-4-neon", "gpt-6-astra", "gpt-6.1-sol"})
+        with self.assertRaises(ValueError):
+            self.run_route(large_plan=True, reviews=[self.reply("opus"), self.reply("claude-opus-5-5")])
+
+    def test_studio_models_only_when_selected(self):
+        models = ["qwen3.8:27b", "gemma4:31b"]
+        self.assertEqual(self.run_route(available=models)["action"], "unavailable")
+        r = self.run_route(models=models, available=models, policy="panel")
+        self.assertEqual([m["model"] for m in r["reviewers"]], models)
+        both = ["qwen3.6-27b", "qwen3.8:27b"]
+        self.assertEqual(self.run_route(models=both, available=both, policy="panel")["unfilled"], 1)
+        self.assertEqual(self.run_route(models=["gpt-oss:20b"], available=["gpt-oss:20b"])["action"],
+                         "unavailable")
+
+    def test_nested_config_and_missing_intent(self):
+        nested = self.cwd / "src"
+        nested.mkdir()
+        (self.config / "config.json").write_text('{"decisionReview":{"policy":"off"}}')
+        self.assertEqual(route(self.request, nested)["action"], "skip")
+        (nested / ".git").mkdir()
+        self.assertEqual(route(self.request, nested)["action"], "dispatch")
+        with self.assertRaises(ValueError):
+            route({"lead": "openai", "question": "Migrate the database?"}, nested)
+
+    def test_incomplete_or_uncertain_review(self):
+        for bad in ({"status": "queued"}, {"evidence": ""}, {"comparison": None}):
+            with self.assertRaises(ValueError):
+                self.run_route(reviews=[{**self.reply(), **bad}])
+        r = self.run_route(reviews=[{**self.reply(), "comparison": "uncertain"}])
+        self.assertEqual(r["required"], 2)
+
+    def test_partial_model_outage(self):
+        path = self.config / "model-availability.json"
+        path.write_text(json.dumps({"unavailable": [
+            {"id": "claude-opus-5-5", "recorded_at": time.time(), "ttl": 180}]}))
+        r = self.run_route(available=["claude-opus-5-5", "claude-opus-5"])
+        self.assertEqual(r["reviewers"][0]["model"], "claude-opus-5")
 
     def test_cli_and_extension_removal(self):
         cli = HERE / "review_trigger.py"
