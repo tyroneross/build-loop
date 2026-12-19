@@ -442,7 +442,10 @@ def _try_native_cli(argv: list[str]) -> int | None:
 def main(argv: list[str] | None = None) -> int:
     effective_argv = list(sys.argv[1:] if argv is None else argv)
     # A decision can precede any diff. Never replace a mandatory diff profile.
-    if effective_argv == ["--decision"]:
+    if "--decision" in effective_argv:
+        if effective_argv != ["--decision"]:
+            print("Use --decision alone with JSON on stdin", file=sys.stderr)
+            return 2
         from decision_review import main as review_decision
 
         return review_decision()

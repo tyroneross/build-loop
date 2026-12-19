@@ -17,7 +17,7 @@ when the user asks to save it. Preserve other settings.
 | Use a panel | `panel` | Two for each relevant decision |
 | Skip this review | `skip: true` | None for this decision |
 
-For large plans, adaptive and panel request **three different model families**
+For large plans, adaptive, panel and direct review requests use **three different model families**
 across at least two other providers. Set `large_plan: true` when the user calls
 the plan large or it has multiple coupled decisions with costly rework, such as
 a storage migration plus a rollout across clients. File count alone is insufficient.
@@ -37,7 +37,7 @@ Example project preferences, with an optional local model as a fallback
   "decisionReview": {
     "policy": "adaptive",
     "method": "auto",
-    "models": ["gemini-4-neon", "opus", "fable", "gpt-6-astra", "qwen3.8:27b"]
+    "models": ["gemini-4-neon", "opus", "fable", "gpt-6-astra", "gpt-6.1-sol", "qwen3.8:27b"]
   }
 }
 ```
@@ -84,11 +84,20 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
    on a direct request for an independent read. Set `major` for high-impact,
    hard-to-reverse choices, `contested` for material conflicting evidence and
    `consequential` for otherwise routine work that affects a significant decision.
-   Optional per-run `policy`, `method` and ordered `models` override project values.
-   A named model list restricts candidates. For a local
-   route use an exact served ID such as `qwen3.8:27b` in both lists. Check the
-   endpoint and model first. Weights on disk do not prove a model ran. A preference puts it first with
-   allowed fallbacks. Honor exact choices and report unavailable ones.
+   Per-run `policy` and `method` override project values. For “use Opus and
+   Neon” pass `models: ["opus","neon"]`. This explicitly requests exactly
+   those reviewers (one to three) even under stored `off`. Report missing
+   seats. Two seats require different providers. Three require distinct
+   families across at least two providers. For “prefer Opus, otherwise Neon”
+   pass `preferences: ["opus","neon"]` instead. Like saved `models`, these
+   are ordered fallbacks and leave the policy in charge of the count.
+
+   Preserve exact local IDs including case in both selection and availability.
+   Check the endpoint and model first. For an opaque ID, supply a trusted
+   host mapping such as `local_families: {"studio-Endpoint":"deepseek"}`
+   only after checking the model card. Supported mappings are `deepseek`,
+   `flint`, `qwen`, `gemma` and `gpt-oss`. They cannot override recognized
+   origins. Report unknown providers. Weights on disk do not prove a model ran.
 
 2. Supply only reachable, permitted model IDs as `available`. Check the host's
    delegation, budget, read-only containment, data sharing and model-tier rules.
@@ -106,7 +115,11 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
    from the evidence as well. Wait for the independent results before synthesis.
    A plan, queued message or model label is insufficient evidence of execution.
 
-4. Re-run the same input with `reviews` containing all completed replies. For
+4. Re-run the same input with `reviews` containing all completed replies.
+   Include `dispatched` listing the exact routes actually launched for this
+   decision. Keep completed routes in the original authorized `available`
+   list. These records are host-reported. The host must inspect the runtime
+   result and evidence before submitting a reply. For
    each reply include `decision_id` and `requested_model` from dispatch,
    `observed_model` from the host, `status: "completed"`, a reference to the actual
    result in `evidence`, and the substantive `finding`. Compare the result with

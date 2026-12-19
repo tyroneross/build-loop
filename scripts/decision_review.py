@@ -29,7 +29,7 @@ INTENTS = {
     "approach": "verification", "data": "verification", "routine": "verification",
 }
 DEFAULT_MODELS = ["gemini-4-neon", "opus", "fable", "gpt-6-astra", "gpt-6.1-sol"]
-ALIASES = {"neon": "gemini-4-neon", "astra": "gpt-6-astra", "sol": "gpt-6.1-sol"}
+ALIASES = {"opus": "opus", "fable": "fable", "neon": "gemini-4-neon", "astra": "gpt-6-astra", "sol": "gpt-6.1-sol"}
 
 
 def _text(value, field):
@@ -41,27 +41,32 @@ def _text(value, field):
 def _models(values):
     if not isinstance(values, list):
         raise ValueError("Expected a list of model IDs")
-    names = [_text(v, "model ID").lower() for v in values]
-    return [ALIASES.get(name, name) for name in names]
+    names = [_text(v, "model ID") for v in values]
+    # Only short UI aliases are case insensitive. Served IDs are opaque.
+    return [ALIASES.get(name.lower(), name) for name in names]
 
 
-LOCAL_FAMILIES = {"qwen": "qwen", "gemma": "google", "gpt-oss": "openai"}
+LOCAL_FAMILIES = {"qwen": "qwen", "gemma": "google", "gpt-oss": "openai",
+                  "deepseek": "deepseek", "flint": "recursivesi"}
 
 
-def _provider(name):
-    name = ALIASES.get(name.lower(), name)
-    # Keep the originating provider for local Ollama tags, including Studio models.
+def _identity(model, local_families):
+    name = model.lower()
+    slug = ALIASES.get(name, name).rsplit("/", 1)[-1]
     for family, provider in LOCAL_FAMILIES.items():
-        if name.startswith(family):
-            return provider
-    return (model_meta(name) or {}).get("provider") or vendor_provider(name)
-
-
-def _family(model):
-    for family in LOCAL_FAMILIES:
-        if model.startswith(family):
-            return family
-    return canonical_for_slug(model) or (model_meta(model) or {}).get("inherited_from") or model
+        if slug.startswith(family):
+            return provider, family
+    if slug == "recursivesi":
+        return slug, "flint"
+    meta = model_meta(slug) or {}
+    provider = meta.get("provider") or vendor_provider(slug)
+    if provider:
+        return provider, canonical_for_slug(slug) or meta.get("inherited_from") or slug
+    # Only the trusted host can identify an opaque endpoint from its model card.
+    family = local_families.get(model)
+    if family is not None and family not in LOCAL_FAMILIES:
+        raise ValueError("Unknown local model family")
+    return LOCAL_FAMILIES.get(family), family
 
 
 def _project(workdir):
@@ -95,22 +100,22 @@ def _brief(request, method):
 
 def route(request: dict, workdir: Path) -> dict:
     """Choose the next independent seats, or end with an explicit disposition."""
+    if not isinstance(request, dict):
+        raise ValueError("Expected a decision object")
+    if request.get("skip") is True or request.get("policy") == "off":
+        return {"policy": "off", "action": "skip", "reviewers": []}
     workdir = _project(workdir)
     config = workdir / ".build-loop/config.json"
     settings = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
     if not isinstance(settings, dict) or not isinstance(settings.get("decisionReview", {}), dict):
         raise ValueError("Expected a decisionReview object in .build-loop/config.json")
     prefs = settings.get("decisionReview", {})
-    if not isinstance(request, dict):
-        raise ValueError("Expected a decision object")
     policy = request.get("policy", prefs.get("policy", "adaptive"))
     if policy not in POLICIES:
         raise ValueError(f"Choose a policy from {', '.join(POLICIES)}")
     for flag in ("skip", "explicit", "major", "large_plan", "contested", "consequential"):
         if flag in request and not isinstance(request[flag], bool):
             raise ValueError(f"{flag} must be boolean")
-    if request.get("skip") or request.get("policy") == "off":
-        return {"policy": policy, "action": "skip", "reviewers": []}
     intent = request.get("intent")
     if intent not in INTENTS:
         raise ValueError(f"Choose an intent from {', '.join(INTENTS)}")
@@ -120,7 +125,8 @@ def route(request: dict, workdir: Path) -> dict:
     if method not in METHODS:
         raise ValueError("Choose auto, blind, adversarial or verification")
     result = {"policy": policy, "method": method}
-    explicit = request.get("explicit") or request.get("method") in METHODS
+    named = "models" in request
+    explicit = named or request.get("explicit") or request.get("method") in METHODS
     major = request.get("major", False)
     contested = request.get("contested", False)
     large = request.get("large_plan", False)
@@ -128,17 +134,25 @@ def route(request: dict, workdir: Path) -> dict:
     if not explicit and (policy in ("off", "explicit") or not relevant):
         return dict(result, action="skip", reviewers=[])
 
-    lead = _provider(_text(request.get("lead"), "lead provider or model ID"))
+    local = request.get("local_families", {})
+    if not isinstance(local, dict):
+        raise ValueError("Expected a map of served IDs to local families")
+    lead, _ = _identity(_text(request.get("lead"), "lead provider or model ID"), local)
     if not lead:
         raise ValueError("Unknown lead provider. Supply the actual provider")
     brief = _brief(request, method)
     key = hashlib.sha256(json.dumps([lead, method, brief], sort_keys=True).encode()).hexdigest()
     result["decision_id"] = key
-    expand_panel = large and policy in ("adaptive", "panel")
+    choices = _models(request.get("models", request.get("preferences", prefs.get("models", DEFAULT_MODELS))))
+    if named and not 1 <= len(choices) <= 3:
+        raise ValueError("Name one to three reviewers, or supply ordered preferences")
+    expand_panel = len(choices) == 3 if named else large and (explicit or policy in ("adaptive", "panel"))
     replies = request.get("reviews", [])
     if not isinstance(replies, list) or len(replies) > (3 if expand_panel else 2):
         raise ValueError("Too many reviews for this policy")
-    choices = _models(request.get("models", prefs.get("models", DEFAULT_MODELS)))
+    eligible = _models(request.get("available", []))
+    dispatched = _models(request.get("dispatched", []))
+    result["attestation"] = "host_reported"
     providers = set()
     families = set()
     for reply in replies:
@@ -149,23 +163,27 @@ def route(request: dict, workdir: Path) -> dict:
         _text(reply.get("evidence"), "review evidence reference")
         actual = _models([reply.get("observed_model")])[0]
         requested = _models([reply.get("requested_model")])[0]
+        if requested not in dispatched or requested not in eligible:
+            raise ValueError("Review requires an authorized dispatch for this route")
         if not any(_matches(pref, requested) for pref in choices) or not _matches(requested, actual):
             raise ValueError("Observed model does not match the selected review route")
-        provider = _provider(actual)
+        provider, family = _identity(actual, local)
         if not provider or provider == lead or (not expand_panel and provider in providers):
             raise ValueError("Reviewer needs a distinct, observed provider")
-        if _family(actual) in families:
+        if family in families:
             raise ValueError("Duplicate model family")
         comparison = reply.get("comparison")
         if comparison not in ("agree", "disagree", "uncertain"):
             raise ValueError("Compare the review with the lead position or mark it uncertain")
         _text(reply.get("finding"), "review finding")
         providers.add(provider)
-        families.add(_family(actual))
+        families.add(family)
         contested |= comparison != "agree"
 
     target = 2 if policy == "panel" or (policy == "adaptive" and (major or contested)) else 1
-    if expand_panel:
+    if named:
+        target = len(choices)
+    elif expand_panel:
         target = 3
     remaining = target - len(replies)
     result.update(required=target, received=len(replies), received_providers=sorted(providers), reviewers=[])
@@ -175,38 +193,42 @@ def route(request: dict, workdir: Path) -> dict:
         return dict(result, action="reconcile")
 
     # Host supplies only reachable, permitted routes. Project preferences cannot grant access.
-    eligible = _models(request.get("available", []))
     unavailable, _, _ = live_unavailable(workdir)
     outages = _models(list(unavailable))
     candidates = []
+    unknown = []
     for preference in choices:
         for model in eligible:
             if not _matches(preference, model):
                 continue
             if any(_matches(m, model) or _matches(model, m) for m in outages):
                 continue
-            provider = _provider(model)
+            provider, family = _identity(model, local)
+            if not provider:
+                unknown.append(model)
             if provider and provider != lead:
-                candidates.append((model, provider))
+                candidates.append((model, provider, family))
                 break
     # Fill distinct providers first. Large plans may add a different family
     # from a represented provider, but three models must span at least two.
     for allow_repeat in ([False, True] if expand_panel else [False]):
-        for model, provider in candidates:
-            if len(result["reviewers"]) == remaining:
+        for model, provider, family in candidates:
+            if len(result["reviewers"]) == remaining or (not allow_repeat and len(providers) >= 2):
                 break
             if provider in providers and not allow_repeat:
                 continue
             if len(families) == 2 and len(providers | {provider}) < 2:
                 continue
-            if _family(model) in families:
+            if family in families:
                 continue
             providers.add(provider)
-            families.add(_family(model))
+            families.add(family)
             result["reviewers"].append({"model": model, "provider": provider})
     missing = remaining - len(result["reviewers"])
     if missing:
         result["unfilled"] = missing
+        if unknown:
+            result["unknown_provider"] = unknown
         result["reason"] = "No additional authorized model meets the review requirements"
     if not result["reviewers"]:
         return dict(result, action="unavailable")

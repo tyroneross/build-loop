@@ -27,10 +27,12 @@ class DecisionReviewTests(unittest.TestCase):
                             evidence="Read latency sample A", available=["opus", "neon", "fable", "astra"])
 
     def run_route(self, **options):
+        if "reviews" in options:
+            options.setdefault("dispatched", [r["requested_model"] for r in options["reviews"]])
         return route({**self.request, **options}, self.cwd)
 
     def reply(self, model="gemini-4-neon", disagree=False):
-        return dict(decision_id=self.run_route()["decision_id"], requested_model=model, observed_model=model,
+        return dict(decision_id=self.run_route(explicit=True)["decision_id"], requested_model=model, observed_model=model,
                     comparison="disagree" if disagree else "agree", status="completed",
                     evidence="fixture:read-sample", finding="Check startup cost on cold reads")
 
@@ -107,7 +109,7 @@ class DecisionReviewTests(unittest.TestCase):
         self.assertNotIn(first["finding"], json.dumps(r["brief"]))
         self.assertEqual(self.run_route(reviews=[first, self.reply("opus", True)])["action"], "reconcile")
         self.assertEqual(self.run_route(policy="decision", reviews=[first])["action"], "reconcile")
-        self.assertEqual(self.run_route(available=[], reviews=[first])["action"], "unavailable")
+        self.assertEqual(self.run_route(available=["neon"], reviews=[first])["action"], "unavailable")
 
     def test_reject_stale_or_invalid_receipts(self):
         first = self.reply()
@@ -141,7 +143,7 @@ class DecisionReviewTests(unittest.TestCase):
         r = self.run_route(large_plan=True, available=["gemini-4-neon-high", "opus", "fable"])
         self.assertEqual([m["model"] for m in r["reviewers"]], ["gemini-4-neon-high", "opus", "fable"])
         replies = [self.reply(m["model"]) for m in r["reviewers"]]
-        done = self.run_route(large_plan=True, reviews=replies)
+        done = self.run_route(large_plan=True, available=["gemini-4-neon-high", "opus", "fable"], reviews=replies)
         self.assertEqual(done["action"], "reconcile")
         self.assertEqual(done["received_providers"], ["anthropic", "google"])
         self.assertEqual(self.run_route(large_plan=True, reviews=replies[1:])["reviewers"][0]["provider"],
@@ -191,6 +193,62 @@ class DecisionReviewTests(unittest.TestCase):
             {"id": "claude-opus-5-5", "recorded_at": time.time(), "ttl": 180}]}))
         r = self.run_route(available=["claude-opus-5-5", "claude-opus-5"])
         self.assertEqual(r["reviewers"][0]["model"], "claude-opus-5")
+
+    def test_named_reviewers_vs_fallbacks(self):
+        (self.config / "config.json").write_text('{"decisionReview":{"policy":"off"}}')
+        named = ["Opus", "Neon"]
+        result = self.run_route(models=named)
+        self.assertEqual([m["model"] for m in result["reviewers"]], ["opus", "gemini-4-neon"])
+        self.assertEqual(self.run_route(models=named, reviews=[self.reply("opus")])["received"], 1)
+        self.assertEqual(self.run_route(models=named, available=["opus"])["unfilled"], 1)
+        self.assertEqual(self.run_route(models=named, policy="off")["action"], "skip")
+        self.assertEqual(self.run_route(preferences=named)["action"], "skip")
+        self.assertEqual(self.run_route(preferences=named, explicit=True)["required"], 1)
+        self.assertEqual(self.run_route(models=named + ["fable"])["required"], 3)
+        self.assertEqual(self.run_route(large_plan=True, explicit=True)["required"], 3)
+        with self.assertRaises(ValueError):
+            self.run_route(models=self.request["available"])
+
+    def test_large_plan_keeps_preferred_third_model(self):
+        pool = ["neon", "opus", "fable", "astra", "sol", "qwen3.8:27b"]
+        for lead, third in (("codex", "fable"), ("claude_code", "gpt-6.1-sol")):
+            r = self.run_route(lead=lead, preferences=pool, available=pool, large_plan=True)
+            self.assertEqual(r["reviewers"][2]["model"], third)
+
+    def test_local_routes_preserve_ids_and_origin(self):
+        for model, provider in (("mlx-community/Qwen3-30B-4bit", "qwen"), ("ollama/Gemma4:31b", "google"),
+                                ("flint-1.1:40b-a2b-q4_K_M", "recursivesi")):
+            r = self.run_route(models=[model], available=[model])
+            self.assertEqual(r["reviewers"], [dict(model=model, provider=provider)])
+            self.assertEqual(self.run_route(models=[model], available=[model.lower()])["action"], "unavailable")
+        r = self.run_route(lead="Qwen3:27b", models=["mlx/Qwen3-8b"], available=["mlx/Qwen3-8b"])
+        self.assertEqual(r["action"], "unavailable")
+        flint = "flint-1.1:40b-a2b-q4_K_M"
+        self.assertEqual(self.run_route(lead="recursivesi", models=[flint], available=[flint])["action"],
+                         "unavailable")
+        opaque = "studio-Endpoint"
+        args = dict(models=[opaque], available=[opaque])
+        self.assertEqual(self.run_route(**args)["unknown_provider"], [opaque])
+        r = self.run_route(**args, local_families={opaque: "deepseek"})
+        self.assertEqual(r["reviewers"], [dict(model=opaque, provider="deepseek")])
+        self.assertEqual(self.run_route(models=["gpt-oss:20b"], available=["gpt-oss:20b"],
+                         local_families={"gpt-oss:20b": "flint"})["action"], "unavailable")
+
+    def test_host_attestation_requires_authorized_dispatch(self):
+        for opts in (dict(available=[]), dict(dispatched=[]), dict(dispatched=["opus"])):
+            with self.assertRaises(ValueError):
+                self.run_route(reviews=[self.reply()], **opts)
+        result = self.run_route(reviews=[self.reply()])
+        self.assertEqual(result["attestation"], "host_reported")
+
+    def test_cancel_with_invalid_config_and_reject_mixed_cli(self):
+        (self.config / "config.json").write_text("broken")
+        for opts in (dict(skip=True), dict(policy="off")):
+            self.assertEqual(route(opts, self.cwd)["action"], "skip")
+        p = subprocess.run([sys.executable, str(HERE / "review_trigger.py"), "--decision", "--json"],
+                           cwd=self.cwd, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("--decision alone", p.stderr)
 
     def test_cli_and_extension_removal(self):
         cli = HERE / "review_trigger.py"
