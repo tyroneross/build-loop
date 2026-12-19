@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>ai.rosslabs.memory-health</string>
+  <key>ProgramArguments</key><array>
+    <string>__HOME__/.local/bin/memory-health</string>
+    <string>__STORE__</string>
+    <string>--output-dir</string>
+    <string>__HOME__/.local/state/build-loop-memory</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>BL_MEMORY_HEALTH_NOTIFY</key><string>1</string>
+  </dict>
+  <key>StartCalendarInterval</key><dict>
+    <key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>StandardErrorPath</key><string>__HOME__/.local/state/build-loop-memory/errors.log</string>
+</dict></plist>

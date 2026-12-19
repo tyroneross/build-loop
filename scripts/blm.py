@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -117,12 +118,27 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 def _cmd_find(args: argparse.Namespace) -> int:
     from memory_find import find, render  # type: ignore  # noqa: PLC0415
 
+    started = time.perf_counter()
     envelope = find(
         query=args.query,
         project=args.project,
         limit=args.limit,
         tier=args.tier,
     )
+    # Record the CLI exposure once, after tier filtering, including empty hits.
+    try:
+        import memory_telemetry
+
+        hits = envelope["results"]
+        paths = [str(hit["path"]) for hit in hits if hit.get("path")]
+        envelope["telemetry_correlation_id"] = memory_telemetry.emit_read(
+            phase="1-assess", reader="blm.find", query=args.query,
+            memory_ids_seen=paths, returned_paths=paths, engine=envelope["backend"],
+            latency_ms=round((time.perf_counter() - started) * 1000, 3),
+            zero_result=not hits, shown_count=len(hits),
+        )
+    except Exception as exc:
+        print(f"WARN: find telemetry unavailable: {exc}", file=sys.stderr)
     if args.json:
         _emit_json(envelope)
         return 0

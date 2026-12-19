@@ -112,6 +112,12 @@ def _read_index(index_path: Path) -> tuple[list[dict[str, Any]], list[str]]:
             reasons.append(f"index_malformed_row: {line_number}: {exc}")
             continue
         if isinstance(row, dict):
+            # Older indexes mark project files as _unscoped. Match the
+            # fallback scanner so unrelated project files cannot rank globally.
+            rel = str(row.get("canonical_path") or row.get("path") or "")
+            parts = rel.split("/", 3)
+            if len(parts) == 4 and parts[0] == "projects":
+                row["project"] = parts[1]
             rows.append(row)
     return rows, reasons
 
@@ -201,6 +207,7 @@ def _result(row: dict[str, Any], root: Path, score: int, coverage: float, matche
         "title": str(row.get("title") or Path(rel).stem),
         "project": str(row.get("project") or "_global"),
         "type": str(row.get("type") or "memory"),
+        "status": str(row.get("status") or "unknown"),
         "score": score,
         "coverage": round(coverage, 3),
         "matched": matched,
@@ -599,6 +606,8 @@ def locate(
                 scores=[item["score"] for item in results],
                 shown_count=len(results),
             )
+            if not receipt["telemetry_correlation_id"]:
+                receipt["reasons"].append("telemetry_write_failed")
         except Exception as exc:  # noqa: BLE001 - locator must remain usable
             receipt["reasons"].append(f"telemetry_error: {exc}")
     elif emit_telemetry:
@@ -626,6 +635,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    from _paths import set_memory_workdir
+    set_memory_workdir(args.workdir.resolve())
     project = ALL_PROJECTS if args.all_projects else (
         args.project or resolve_project(args.workdir.resolve())
     )

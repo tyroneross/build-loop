@@ -18,7 +18,7 @@ If the selector cannot be read, load the canonical skill and use adaptive orches
 
 Higher-priority instructions and required repository checks still apply.
 
-Follow the selected path. For adaptive orchestration, specialist intent routing,
+Apply the selector’s project evidence step on direct and fixed-chain work before acting. Follow the selected path. For adaptive orchestration, specialist intent routing,
 resume, or a requirement that needs the full protocol, load the canonical workflow:
 
 ```text

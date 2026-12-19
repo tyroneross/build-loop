@@ -188,7 +188,7 @@ def _write_all(fd: int, payload: bytes) -> None:
         remaining = remaining[written:]
 
 
-def _append_row(path: Path, row: dict[str, Any]) -> None:
+def _append_row(path: Path, row: dict[str, Any]) -> bool:
     """Append one row under a sidecar lock. Fire-and-forget — swallows errors.
 
     Routes through atomic_io.LockedFile (timeout_s=LOCK_TIMEOUT_S). LockedFile
@@ -205,8 +205,10 @@ def _append_row(path: Path, row: dict[str, Any]) -> None:
                 _write_all(fd, line)
             finally:
                 os.close(fd)
+        return True
     except Exception as exc:  # noqa: BLE001 — fire-and-forget by contract
         print(f"WARN: memory_telemetry append failed: {exc}", file=sys.stderr)
+        return False
 
 
 def emit_read(
@@ -228,8 +230,8 @@ def emit_read(
     scores: list[float | None] | None = None,
     shown_count: int | None = None,
     session_id: str | None = None,
-) -> str:
-    """Emit a `memory-read` row. Returns a correlation_id for follow-up effect rows.
+) -> str | None:
+    """Return a correlation ID only when the read was recorded.
 
     `effect` may be left ``None`` at read time; the consumer can emit a follow-up
     ``memory-effect`` row once the outcome is known, joining via correlation_id.
@@ -283,8 +285,9 @@ def emit_read(
     resolved_session = resolve_session_id(session_id)
     if resolved_session:
         row["session_id"] = str(resolved_session)
-    _append_row(telemetry_path or default_telemetry_path(resolved_source), row)
-    return cid
+    if _append_row(telemetry_path or default_telemetry_path(resolved_source), row):
+        return cid
+    return None
 
 
 def emit_write(

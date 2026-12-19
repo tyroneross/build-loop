@@ -55,6 +55,24 @@ class BlmCliTests(unittest.TestCase):
                 os.environ[key] = value
         self._tmp.cleanup()
 
+    def test_find_emits_one_receipt_per_search_including_misses(self):
+        from unittest.mock import patch
+
+        log = self.root / "test.jsonl"
+        env = {"BUILD_LOOP_TELEMETRY_SOURCE": "test",
+               "BUILD_LOOP_TEST_TELEMETRY_PATH": str(log)}
+        for hits in ([], [{"path": "lessons/a.md"}]):
+            result = {"results": hits, "backend": "sqlite-fts"}
+            with patch.dict(os.environ, env), patch("memory_find.find", return_value=result):
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(blm.main(["find", "--query", "retry", "--json"]), 0)
+                event = json.loads(log.read_text().splitlines()[-1])
+                self.assertEqual(event["reader_or_writer"], "blm.find")
+                self.assertEqual(event["zero_result"], not hits)
+                self.assertEqual(event["correlation_id"], json.loads(out.getvalue())["telemetry_correlation_id"])
+        self.assertEqual(len(log.read_text().splitlines()), 2)
+
     def test_context_json(self) -> None:
         out = io.StringIO()
         with redirect_stdout(out):
