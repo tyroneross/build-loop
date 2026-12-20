@@ -355,10 +355,13 @@ def test_missing_binary_matches_main(case, root, tmp_path):
         new, _ = harness.run("script", case, root, script=harness.HOOK)
     finally:
         main_copy.unlink()
-    # main's script printed nothing (or a bare hint) on the shell path; the new
-    # contract wraps that in the no-decision JSON. Everything else must match.
+    # A main that predates the JSON contract printed nothing (or a bare hint) on the
+    # shell path; the contract wraps that in the no-decision JSON. A main that already
+    # speaks the contract (745d903c onward) must match byte for byte.
     expected = old.stdout
-    if old.stdout == b"":
+    if old.stdout.startswith(b'{"hookSpecificOutput"'):
+        pass
+    elif old.stdout == b"":
         expected = NO_DECISION
     elif old.stdout != b"{}":
         expected = json.dumps({"hookSpecificOutput": {

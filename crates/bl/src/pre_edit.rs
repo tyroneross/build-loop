@@ -342,8 +342,85 @@ fn probe_binary(binary: &str) -> R<bool> {
     Ok(cache::RALLY_HELP_FRAGMENTS.iter().all(|f| help.contains(f)))
 }
 
+/// The repository root without starting git, for the case git answers the same way:
+/// a checkout or linked worktree on one filesystem, owned by this user, with no
+/// `GIT_*` override in the environment. `None` means "not sure": ask git.
+/// Starting git cost a median 27 ms per tool call on a loaded machine (2026-12-15).
+fn fast_toplevel(path: &str, git_env: bool) -> Option<String> {
+    if git_env {
+        return None; // see git_env_set
+    }
+    let start = fs::canonicalize(path).ok()?; // git prints the physical path
+    let start_meta = fs::metadata(&start).ok()?;
+    if !start_meta.is_dir() || start.components().any(|c| c.as_os_str() == ".git") {
+        return None;
+    }
+    let uid = sys::uid();
+    let mut dir = start.as_path();
+    loop {
+        let dot = dir.join(".git");
+        if let Ok(meta) = fs::symlink_metadata(&dot) {
+            let dir_meta = fs::metadata(dir).ok()?;
+            // git refuses a repository another user owns and stops at a filesystem boundary.
+            if dir_meta.dev() != start_meta.dev() || dir_meta.uid() != uid || meta.uid() != uid {
+                return None;
+            }
+            let plain = if meta.is_dir() {
+                // core.worktree or core.bare move or remove the work tree: let git decide.
+                // config.worktree exists only with extensions.worktreeConfig; absent is fine.
+                let config = fs::read_to_string(dot.join("config")).ok()?;
+                let own = fs::read_to_string(dot.join("config.worktree")).unwrap_or_default();
+                dot.join("HEAD").is_file()
+                    && dot.join("objects").is_dir()
+                    && !config_moves_work_tree(&config)
+                    && !config_moves_work_tree(&own)
+            } else {
+                // Linked worktree or submodule: a regular file `gitdir: <path>`.
+                meta.is_file() && fs::read_to_string(&dot).ok()?.starts_with("gitdir: ")
+            };
+            return if plain { dir.to_str().map(py::path_str) } else { None };
+        }
+        dir = dir.parent()?; // no .git up to the root: git reports "not a repository"
+    }
+}
+
+/// True when a git config file can move or remove the work tree: `core.worktree`,
+/// `core.bare`, or an include whose content this hook does not read. A branch or
+/// remote merely named "worktree" does not count.
+fn config_moves_work_tree(config: &str) -> bool {
+    let mut section = String::new();
+    for line in config.lines().map(str::trim) {
+        if let Some(head) = line.strip_prefix('[') {
+            section = head.split(|c: char| c == ']' || c.is_whitespace()).next().unwrap_or("").to_ascii_lowercase();
+            if section.starts_with("include") {
+                return true;
+            }
+            continue;
+        }
+        let key = line.split('=').next().unwrap_or("").trim().to_ascii_lowercase();
+        if section == "core" && (key == "worktree" || key == "bare" && line.to_ascii_lowercase().contains("true")) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Variables that change where git looks for the repository or its config. Hosts set
+/// others (GIT_EDITOR, GIT_PAGER) in every session; those do not affect discovery.
+fn git_env_set() -> bool {
+    const DISCOVERY: [&str; 11] = [
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES",
+        "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+    ];
+    DISCOVERY.iter().any(|name| std::env::var_os(name).is_some())
+}
+
 /// `hooks._git_toplevel`.
 fn git_toplevel(path: &str) -> R<Option<String>> {
+    if let Some(top) = fast_toplevel(path, git_env_set()) {
+        return Ok(Some(top));
+    }
     let Ok(child) = Command::new("git")
         .args(["-C", path, "rev-parse", "--show-toplevel"])
         .stdin(Stdio::null())
@@ -656,6 +733,57 @@ mod tests {
         touch_and_join("/nonexistent/bl-python", "unused", &work);
         assert_eq!(mtime(&fs::metadata(&path).unwrap()), before);
         assert_eq!(fs::read(&path).unwrap(), b"existing stamp");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn git(args: &[&str]) -> String {
+        let out = Command::new("git").args(args).env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    #[test]
+    fn fast_toplevel_agrees_with_git_or_declines() {
+        let root = std::env::temp_dir().join(format!("bl-top-{}-{}", std::process::id(), now()));
+        let repo = root.join("repo");
+        let sub = repo.join("a/b");
+        fs::create_dir_all(&sub).unwrap();
+        let r = repo.to_str().unwrap();
+        git(&["init", "-q", r]);
+        git(&["-C", r, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "one"]);
+        let linked = root.join("linked");
+        git(&["-C", r, "worktree", "add", "-q", linked.to_str().unwrap()]);
+        fs::create_dir_all(linked.join("x")).unwrap();
+
+        for dir in [repo.clone(), sub.clone(), linked.clone(), linked.join("x")] {
+            let d = dir.to_str().unwrap();
+            let want = git(&["-C", d, "rev-parse", "--show-toplevel"]);
+            assert_eq!(fast_toplevel(d, false).as_deref(), Some(want.as_str()), "{d}");
+        }
+        // Declines (git decides): override in the environment, inside .git, not a
+        // repository, a missing path, a file, and a repository with core.worktree set.
+        assert_eq!(fast_toplevel(r, true), None);
+        assert_eq!(fast_toplevel(repo.join(".git").to_str().unwrap(), false), None);
+        assert_eq!(fast_toplevel(root.to_str().unwrap(), false), None);
+        assert_eq!(fast_toplevel(root.join("missing").to_str().unwrap(), false), None);
+        fs::write(sub.join("f"), b"").unwrap();
+        assert_eq!(fast_toplevel(sub.join("f").to_str().unwrap(), false), None);
+        // A branch that is only named "worktree" must not make it decline.
+        git(&["-C", r, "config", "branch.worktree-guard.remote", "origin"]);
+        assert_eq!(fast_toplevel(r, false).as_deref(), Some(git(&["-C", r, "rev-parse", "--show-toplevel"]).as_str()));
+        // Per-worktree config switched on, as `git worktree` setups do: still answers,
+        // until that file itself moves the work tree.
+        git(&["-C", r, "config", "extensions.worktreeConfig", "true"]);
+        assert_eq!(fast_toplevel(r, false).as_deref(), Some(git(&["-C", r, "rev-parse", "--show-toplevel"]).as_str()));
+        fs::write(repo.join(".git/config.worktree"), format!("[core]\n\tworktree = {}\n", sub.display())).unwrap();
+        assert_eq!(fast_toplevel(r, false), None);
+        fs::remove_file(repo.join(".git/config.worktree")).unwrap();
+        git(&["-C", r, "config", "core.worktree", sub.to_str().unwrap()]);
+        assert_eq!(fast_toplevel(r, false), None);
+        assert!(config_moves_work_tree("[core]\n\tbare = true\n"));
+        assert!(!config_moves_work_tree("[extensions]\n\tworktreeConfig = true\n"));
+        assert!(config_moves_work_tree("[include]\n\tpath = x\n"));
+        assert!(!config_moves_work_tree("[core]\n\tbare = false\n[branch \"worktree\"]\n\tremote = o\n"));
         fs::remove_dir_all(root).unwrap();
     }
 }
