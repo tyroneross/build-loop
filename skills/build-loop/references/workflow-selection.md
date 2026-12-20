@@ -39,6 +39,8 @@ Report the finding first, then evidence, uncertainty and next action. Spend more
 
 Make the method easy to rerun. Identify the inputs and units, define variables and assumptions, and specify the outputs and how to interpret them. Provide the command, expression or code reference needed to reproduce the result. Include seeds, dependencies or tolerances when they affect reproducibility. Reuse a suitable tool or build one when useful. For a one-off use scratch space. Keep a reusable tool with its owning module and tests. Check an independently derived example and a deliberately wrong result. Never let the implementation supply its own only oracle. A tool is optional when direct reasoning is clearer.
 
+When choosing what to improve or retry, use the [highest-ROI next step](highest-roi-next-step.md). Trace the final outcome to its limiting constraint. Compare doing nothing with the smallest reversible change. Identify evidence that would change the choice. For retries, branch from the same failure and measure incremental recovery, quality and total cost.
+
 ## Execution efficiency on every path
 
 Use tool working directories and relative paths. Scope variables to the child. Avoid shared export prefixes. Run independent checks together within capacity, preserving each exit. Check cheap prerequisites and review requirements before expensive dependents. Wait for completion and collect all blockers before retrying. Keep mandatory gates.

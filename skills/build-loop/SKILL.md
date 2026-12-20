@@ -188,6 +188,8 @@ For final Review JSON, classify each finding with boolean `confirmed` and `in_sc
 
 Apply [execution efficiency](references/workflow-selection.md#execution-efficiency-on-every-path) on every path. Choose native batching or the [verification helper](../../docs/EXECUTION-EFFICIENCY.md) according to capacity and evidence. Preserve approvals, exit statuses and required checks.
 
+When prioritizing a next step, apply the [highest-ROI decision process](references/highest-roi-next-step.md). State the constraint, the smallest useful intervention and the result that would change the decision.
+
 ### Question-led inspections and investigations
 
 Start with the decision the inspection must support. Ask questions that could

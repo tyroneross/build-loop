@@ -14,6 +14,10 @@ Keep direct, sequential and adaptive routes available. Verify the installed guid
 
 Use [batched verification and host measurements](docs/EXECUTION-EFFICIENCY.md) where they improve verified delivery. Next, compare successful integration and failure recovery on a shared dependency. Require complete input identity and explicit permission before reusing verification across runs.
 
+### Next experiment · Recovery after failure
+
+Use the [highest-ROI decision process](skills/build-loop/references/highest-roi-next-step.md). Compare a standard retry with a retry given targeted diagnostics from the same failed change. First test a previously unseen shared dependency. Stop for a regression, missed requirement or unjustified overhead. A single success warrants another discriminating case, not a default change.
+
 ## 2. Prove the benefit
 
 Compare matched coding tasks with native tools and with guidance. Start with one independent change and one shared dependency. Freeze acceptance first. Measure correctness, regressions, elapsed time, tokens, interventions and integration effort. Expand only when another trial could change the decision.

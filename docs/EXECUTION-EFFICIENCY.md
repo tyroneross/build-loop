@@ -42,3 +42,14 @@ Run `python3 scripts/execution_profile.py TRACE.jsonl` on one authorized local t
 Identical shell text, exports and waits are investigation leads. A changed directory, live input or explicit repeat may justify them. Keep model, host, task and acceptance fixed when comparing alternatives. Record setup, retries, elapsed time, input, cache and output separately. Host accounting differs. A lower call count alone cannot establish higher efficiency.
 
 See the [trial record](plans/2026-12-19-execution-efficiency.md) and [workflow selector](../skills/build-loop/references/workflow-selection.md).
+
+## Lessons from a failed release check
+
+**Move a decisive check ahead of the expensive work it can invalidate.** The [Rally CI run](https://github.com/tyroneross/agent-rally-point/actions/runs/50582224387) started the quality gate at 04:44:07 UTC and reported a missing public command at 05:04:19 UTC. The failure was visible in source before compilation. The roughly 20-minute interval measures exposure on one failure. It is not a forecast of routine savings.
+
+- **Baseline.** The earlier local log had two blockers 304 lines apart. Addressing only one led to another full run. Review the entire failure report before deciding to retry.
+- **Counterexample.** The first inspector found both local blockers but missed the actual GitHub failure and flagged a successful refusal fixture. Recognizing GitHub's job, step and timestamp prefix exposed the specific failure on line 4781 while suppressing the false positive. The earlier local failure signals stayed unchanged and the clean push still had zero signals.
+- **Intervention.** Compare the CLI table and public inventory before Rust setup. The comparison also identified a missing delivery entry. After correcting both sides, two local source checks passed in 0.41 seconds on a clean snapshot. Restoring the prior inventory in an isolated copy caused the check to reject it. The built CLI and first-run checks remain required.
+- **Decision.** Prefer early detection over a permanent observer or broad cache. It has a demonstrated failure to catch and needs no new service. Actual avoided reruns and future frequency are unknown. Reassess if the check produces false positives or fails to shorten verified delivery.
+
+For cross-host decisions, keep native batching available. The [Neon and Claude trial](plans/2026-12-19-execution-efficiency.md) showed how additional reads can cancel the benefit of fewer command launches. Measure recovery, integration and cost together. Follow the [next-step decision process](../skills/build-loop/references/highest-roi-next-step.md).

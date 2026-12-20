@@ -24,6 +24,10 @@ For comparisons, freeze inputs, model, tools and acceptance. Compare native exec
 
 Choose the most suitable language and method. For programmatic work, expose inputs, units, assumptions, variables, outputs and rerun steps. Check results independently. Use live state, events and logical triggers. Keep safety expiry, cancellation and bounded recovery for missed signals. Test affected workflows and relevant dependencies. Reuse existing tests and avoid unrelated suites unless a governing release or risk check requires them.
 
+## Pick the next improvement
+
+Work backward from verified delivery. Use [the highest-ROI next step](../skills/build-loop/references/highest-roi-next-step.md) to spend effort on the limiting constraint. State the control, uncertainty and rejection condition. Reassess when new evidence arrives.
+
 ## Report and close
 
 Lead with the key takeaway, then give the evidence, limitations and next decision or options. Show actual output when feedback matters. Separate source, installation, runtime and acceptance. Review worker results, integrate valuable work into local main and verify again. Reuse compatible servers and close only owned ones after the last consumer. Retain evidence and credible reuse or rollback assets. Retire superseded temporary builds, workers and merged worktrees after ownership and recovery checks.
@@ -35,3 +39,4 @@ See [execution evidence](plans/2026-12-19-execution-efficiency.md) for the obser
 - 2026-12-19 — Recorded the owner's preferences for incremental two-Mac dogfooding, real-agent comparisons, early feedback, resource use, scoped tests, reversible progress, cleanup and takeaway-first reporting.
 
 - 2026-12-19 — Recorded the owner’s shell and execution preferences after a missed blocker caused repeated verification.
+- 2026-12-20 — Adopted the owner’s outcome-first prioritization method after a costly repeat verification.

@@ -93,3 +93,15 @@ def test_cancel_interrupts_owned_process(tmp_path):
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=5)
+
+
+def test_ci_prefix_exposes_failure_and_suppresses_success_fixture(tmp_path):
+    log = tmp_path / "ci.log"
+    prefix = "Quality gate\tUNKNOWN STEP\t2026-12-20T05:04:19.6873396Z "
+    log.write_text(prefix + "ok   check: refused invalid path\n" +
+                   prefix + "FAIL help/inventory mismatch ['local-stream']\n" +
+                   "2026-12-20T05:04:20Z error: follow-up\n" + "ok\n"*400)
+    report = batch(tmp_path, "--inspect", str(log), expected=0)
+    assert report["signals"] == [
+        {"line": 2, "text": "FAIL help/inventory mismatch ['local-stream']"},
+        {"line": 3, "text": "error: follow-up"}]

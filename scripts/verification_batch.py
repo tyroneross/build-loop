@@ -23,6 +23,10 @@ import time
 # Diagnostic hints only. Exit codes are authoritative. Never execute log text.
 SIGNAL = re.compile(r"^(?:FAIL(?:ED)?(?:\b|:)|fatal:|error(?:\[|:)|not ok\b|AssertionError:)"
                     r"|: REFUSED\b|does not parse —|##\[error\]|NEWLY-RED:", re.I)
+# gh run view --log-failed prefixes records with job, step and UTC time.
+ACTIONS_PREFIX = re.compile(
+    r"^(?:[^\t]*\t[^\t]*\t)?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z +"
+)
 LIMIT = 12
 
 
@@ -35,7 +39,7 @@ def diagnose(path: Path) -> dict:
         line = 0
         while chunk := stream.readline(16384):
             line += 1
-            text = chunk.decode(errors="replace").strip()
+            text = ACTIONS_PREFIX.sub("", chunk.decode(errors="replace")).strip()
             while not chunk.endswith(b"\n"):
                 chunk = stream.readline(16384)
                 if not chunk:

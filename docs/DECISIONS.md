@@ -15,3 +15,7 @@ Track follow-up work in the [roadmap](../ROADMAP.md). Append a dated decision wi
 ## December 19, 2026 · Execution efficiency
 
 Make execution efficiency a decision on every workflow. The [host comparison](plans/2026-12-19-execution-efficiency.md) showed that a helper can add work when agents need extra reads. Prefer the cheapest path that verifies the same outcome. Provide complete short diagnostics, defer dependent work after failure and preserve native batching. Reconsider automatic selection only after matched successful integrations. No persistent shell, implicit success cache or background transcript collection is enabled.
+
+## December 20, 2026 · Prioritize the constraint
+
+Use the [highest-ROI next step](../skills/build-loop/references/highest-roi-next-step.md) when choosing what to improve. The owner requested an outcome-based process that values conditional interventions and matched evidence. The [Rally case](EXECUTION-EFFICIENCY.md#lessons-from-a-failed-release-check) supports faster recognition of existing evidence. The broader claim that targeted context improves repair recovery remains a hypothesis. Preserve the approved North Star and every required quality check.
