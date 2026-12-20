@@ -16,7 +16,7 @@ Use [batched verification and host measurements](docs/EXECUTION-EFFICIENCY.md) w
 
 ### Next experiment · Recovery after failure
 
-Use the [highest-ROI decision process](skills/build-loop/references/highest-roi-next-step.md). Compare a standard retry with a retry given targeted diagnostics from the same failed change. First test a previously unseen shared dependency. Stop for a regression, missed requirement or unjustified overhead. A single success warrants another discriminating case, not a default change.
+Use the [highest-ROI decision process](skills/highest-roi/SKILL.md). Compare a standard retry with a retry given targeted diagnostics from the same failed change. First test a previously unseen shared dependency. Stop for a regression, missed requirement or unjustified overhead. A single success warrants another discriminating case, not a default change.
 
 ## 2. Prove the benefit
 

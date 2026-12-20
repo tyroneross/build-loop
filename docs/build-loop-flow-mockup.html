@@ -237,7 +237,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "ec7fb211adbee3e0b7cb8685f47bdd3283f2284d264c10741ed762780b7ca17d"
+    "content_sha256": "8b6c7d9526089204078e84dee29878671e8ec88c8cb737dbfd1bc414e8f958cb"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1251,7 +1251,7 @@
         "file": "skills/auto-finding-capture/SKILL.md"
       },
       "build-loop": {
-        "description": "\"Orchestrated build loop for multi-step code work. TRIGGER on verb language ('build', 'implement', 'create', 'add', 'ship', 'wire up', 'integrate', 'refactor', 'migrate', 'rewrite', 'replace') OR symptom language ('fix', 'broken', 'doesn't work', 'isn't loading', 'not displaying', 'missing', 'should show', 'needs to', 'make it', 'show this differently') OR any task touching 2+ files, adding/removing an endpoint, cro…",
+        "description": "\"Orchestrated build loop for multi-step code work. TRIGGER on highest ROI next step requests or verb language ('build', 'implement', 'create', 'add', 'ship', 'wire up', 'integrate', 'refactor', 'migrate', 'rewrite', 'replace') OR symptom language ('fix', 'broken', 'doesn't work', 'isn't loading', 'not displaying', 'missing', 'should show', 'needs to', 'make it', 'show this differently') OR any task touching 2+ files…",
         "file": "skills/build-loop/SKILL.md"
       },
       "building-with-deepagents": {
@@ -1317,6 +1317,10 @@
       "handoff": {
         "description": "\"Compose a complete, durable build-loop handoff document from the current run state, and optionally launch a fresh session with it injected. Use when crossing a context boundary (context limit, planned restart, worktree GC). Triggers: 'hand off', 'handoff', 'new session', 'context limit', 'restart', 'fresh session', 'compose a handoff'.\"",
         "file": "skills/handoff/SKILL.md"
+      },
+      "highest-roi": {
+        "description": "\"Use when the user asks for the highest ROI next step, what to prioritize or which experiment would most change a decision. Skip routine execution of an already selected task.\"",
+        "file": "skills/highest-roi/SKILL.md"
       },
       "ibr-bridge": {
         "description": "Route rendered UI design updates, comparisons, and audits to the IBR plugin when installed, falling back to build-loop's own driver otherwise. Use when a build changes, compares, or audits a rendered UI and that change needs visual evidence before it can close. Not for registering a new API (use `api-registry-bridge`) or PRD grounding (use `prd-bridge`).",

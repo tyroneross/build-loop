@@ -1,14 +1,6 @@
-# Highest-ROI next step
+# Estimate the return and test a repair intervention
 
-**Choose the smallest intervention likely to improve the user's final outcome.** Use this when prioritizing options, after a failure or when deciding whether to expand an experiment. For a routine decision, a sentence can suffice. Spend more when uncertainty, consequences or the cost of being wrong justify it.
-
-## Work backward from the outcome
-
-1. Define success, a primary outcome measure and nonnegotiable quality, security and authority constraints. Classify intermediate measures such as files found, calls or cache hits as diagnostics.
-2. Inspect current behavior, reusable tools, recent successes and failures. Keep the unchanged path as the control. Verify relevant assumptions with source or a runnable example.
-3. Compare where successful and unsuccessful attempts diverge. Separate symptoms, contributing factors and causes. Count affected opportunities and their consequences over a defined period. Name what the evidence cannot distinguish.
-4. Compare doing nothing, removing a step, improving an existing mechanism, targeted help and broader redesign. Assess likely impact, confidence, time to learn, one-time and recurring cost, reversibility, regression risk and reuse. Prefer conditional help when it covers the same cases. Consider the maintenance burden of each new component.
-5. Pick the cheapest test that could reverse the ranking. State the hypothesis, acceptance and rejection criteria before running it. Keep failures, timeouts, skipped work and adverse results. Reassess after each meaningful result. Retire interventions that add cost without improving outcomes at equal quality.
+Use the [highest-ROI skill](../../highest-roi/SKILL.md) to select the constraint. Apply these details when a calculation or paired trial could change the choice.
 
 ## Quantify only what the evidence supports
 

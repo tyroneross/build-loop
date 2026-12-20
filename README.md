@@ -15,7 +15,7 @@ Choose the simplest workflow that covers the risk. Show one representative resul
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/%40tyroneross%2Fbuild-loop)](https://www.npmjs.com/package/@tyroneross/build-loop)
 
-[Execution efficiency](docs/EXECUTION-EFFICIENCY.md) covers parallel checks, failure diagnosis and local measurements for Codex, Claude and Neon.
+[Choose the highest-return next step](skills/highest-roi/SKILL.md) when deciding where to invest. [Execution efficiency](docs/EXECUTION-EFFICIENCY.md) covers parallel checks, failure diagnosis and local measurements for Codex, Claude and Neon.
 
 ## Install
 
@@ -101,7 +101,7 @@ Throwaway workdirs never write to the canonical store automatically: a run under
 
 ## Reference
 
-Surface counts in this release: 58 skills, 29 agents, and two Claude commands.
+Surface counts in this release: 59 skills, 29 agents, and two Claude commands.
 
 Groundwork exchange validates `.designdoc/build-request.json` and records verified implementation evidence in `.designdoc/implementation-map.json`.
 

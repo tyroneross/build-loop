@@ -26,7 +26,7 @@ Choose the most suitable language and method. For programmatic work, expose inpu
 
 ## Pick the next improvement
 
-Work backward from verified delivery. Use [the highest-ROI next step](../skills/build-loop/references/highest-roi-next-step.md) to spend effort on the limiting constraint. State the control, uncertainty and rejection condition. Reassess when new evidence arrives.
+Work backward from verified delivery. Use [the highest-ROI next step](../skills/highest-roi/SKILL.md) to spend effort on the limiting constraint. State the control, uncertainty and rejection condition. Reassess when new evidence arrives.
 
 ## Report and close
 

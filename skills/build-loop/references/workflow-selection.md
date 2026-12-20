@@ -25,6 +25,10 @@ source and distinguish an unavailable lookup from an empty result. Skip unrelate
 small tasks, disabled memory, and duplicate lookups for the same goal. Adaptive
 work uses the existing Phase 1 context_bootstrap.py lookup instead.
 
+## Prioritize competing next steps
+
+When asked for the highest ROI next step, what to prioritize or which experiment to run next, use [highest-roi](../../highest-roi/SKILL.md) before committing resources. Preserve advice-only requests. Skip this comparison for routine execution of an already chosen task.
+
 ## Choose the evidence before spending resources
 
 Deliver exceptional software that fulfills the user's intent. Use as much reasoning or compute as improves that outcome within authorization and budget. At equal quality require a measured improvement in time, cost, compute or user effort. Unknown quality cannot establish a tie.
@@ -38,8 +42,6 @@ Deliver exceptional software that fulfills the user's intent. Use as much reason
 Report the finding first, then evidence, uncertainty and next action. Spend more when the next check could change the decision or reveal consequential harm. Avoid repeating checks that add no information.
 
 Make the method easy to rerun. Identify the inputs and units, define variables and assumptions, and specify the outputs and how to interpret them. Provide the command, expression or code reference needed to reproduce the result. Include seeds, dependencies or tolerances when they affect reproducibility. Reuse a suitable tool or build one when useful. For a one-off use scratch space. Keep a reusable tool with its owning module and tests. Check an independently derived example and a deliberately wrong result. Never let the implementation supply its own only oracle. A tool is optional when direct reasoning is clearer.
-
-When choosing what to improve or retry, use the [highest-ROI next step](highest-roi-next-step.md). Trace the final outcome to its limiting constraint. Compare doing nothing with the smallest reversible change. Identify evidence that would change the choice. For retries, branch from the same failure and measure incremental recovery, quality and total cost.
 
 ## Execution efficiency on every path
 

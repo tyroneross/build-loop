@@ -16,7 +16,7 @@ Format spec + drift gate: `architecture/README.md`.
 
 <!-- ARCH_COMPONENTS_START -->
 <!-- run: python3 scripts/architecture_diagram/generate.py -->
-**29 agents · 58 skills · 511 scripts · 9 hooks** (auto-discovered ec7fb211)
+**29 agents · 59 skills · 511 scripts · 9 hooks** (auto-discovered 8b6c7d95)
 
 <details><summary>agents</summary>
 
@@ -83,6 +83,7 @@ Format spec + drift gate: `architecture/README.md`.
 - `focused-loop-builder`
 - `guarded-batch-reconcile`
 - `handoff`
+- `highest-roi`
 - `ibr-bridge`
 - `knowledge`
 - `logging-tracer`

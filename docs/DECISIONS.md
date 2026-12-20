@@ -18,4 +18,4 @@ Make execution efficiency a decision on every workflow. The [host comparison](pl
 
 ## December 20, 2026 · Prioritize the constraint
 
-Use the [highest-ROI next step](../skills/build-loop/references/highest-roi-next-step.md) when choosing what to improve. The owner requested an outcome-based process that values conditional interventions and matched evidence. The [Rally case](EXECUTION-EFFICIENCY.md#lessons-from-a-failed-release-check) supports faster recognition of existing evidence. The broader claim that targeted context improves repair recovery remains a hypothesis. Preserve the approved North Star and every required quality check.
+Use the [highest-ROI next step](../skills/highest-roi/SKILL.md) when choosing what to improve. The owner requested an outcome-based process that values conditional interventions and matched evidence. The [Rally case](EXECUTION-EFFICIENCY.md#lessons-from-a-failed-release-check) supports faster recognition of existing evidence. The broader claim that targeted context improves repair recovery remains a hypothesis. Preserve the approved North Star and every required quality check.
