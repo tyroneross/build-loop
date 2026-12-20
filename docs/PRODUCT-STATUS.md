@@ -12,4 +12,6 @@
 | Testing | [Selection](../skills/build-loop/references/targeted-acceptance.md) uses affected paths, risks and criteria. | Coverage depends on accurate declarations and dependency knowledge. |
 | Resources | [Next.js probes](../references/runtime-smoke-triggers.md) can borrow a verified server. [Closeout](../references/build-output-retention.md) explains what to retain. | Other stacks have different lifecycle requirements. Cleanup still requires ownership checks. |
 
+The [execution helpers](EXECUTION-EFFICIENCY.md) batch explicit commands, defer dependent checks, inspect one log and measure one host trace. Native host adoption and general speed gains remain open.
+
 The [shared instructions](../skills/build-loop/references/workflow-selection.md) cover language choice, event-driven behavior, modularity, early sampling and resource use. Check actual agent behavior separately. See [pilot evidence](plans/2026-11-16-quality-first-workflows.md) and [next steps](../ROADMAP.md).

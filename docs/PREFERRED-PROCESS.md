@@ -8,6 +8,10 @@ The [North Star](../NORTH_STAR.md) defines the outcome. These practices describe
 2. Start independent work in parallel where it improves delivery. Consider expertise, task complexity, hardware, software, context and integration costs. Reuse eligible workers. Give each a short brief with ownership, dependencies, acceptance and a return path.
 3. Flag pending questions immediately. Continue independent work. For reversible development choices, record the assumption, rationale, alternatives and undo step for later review. Keep live data and consequential releases protected.
 
+## Execution efficiency
+
+Use the working directory and relative paths. Keep independent calls parallel. Never prepend shared path exports. Scope variables to children or define them once in a task script. Preserve every exit status and wait for completion. Use the [execution guide](EXECUTION-EFFICIENCY.md) to avoid repeated inspection and verification.
+
 ## Dogfood each useful increment
 
 Install the verified increment with a rollback path on the MacBook Pro and Mac Studio when testing these products. Check the revision the host actually loads. Build the next increment on the tested one. Use fresh real LLM sessions with the ordinary task and installed guidance. Keep the expected commands and answers out of the task. Distinguish native discovery from prompted or scripted runs.
@@ -24,6 +28,10 @@ Choose the most suitable language and method. For programmatic work, expose inpu
 
 Lead with the key takeaway, then give the evidence, limitations and next decision or options. Show actual output when feedback matters. Separate source, installation, runtime and acceptance. Review worker results, integrate valuable work into local main and verify again. Reuse compatible servers and close only owned ones after the last consumer. Retain evidence and credible reuse or rollback assets. Retire superseded temporary builds, workers and merged worktrees after ownership and recovery checks.
 
+See [execution evidence](plans/2026-12-19-execution-efficiency.md) for the observed cost of retries.
+
 ## History
 
 - 2026-12-19 — Recorded the owner's preferences for incremental two-Mac dogfooding, real-agent comparisons, early feedback, resource use, scoped tests, reversible progress, cleanup and takeaway-first reporting.
+
+- 2026-12-19 — Recorded the owner’s shell and execution preferences after a missed blocker caused repeated verification.

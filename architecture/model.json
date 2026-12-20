@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "40a240cb23bc672beed6f83a9f64056fcd6f05757649f36b2b236473174a13d5"
+    "content_sha256": "ec7fb211adbee3e0b7cb8685f47bdd3283f2284d264c10741ed762780b7ca17d"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1350,6 +1350,7 @@
       "scripts/enforce_canonical_memory.py": "enforce_canonical_memory.py — C-MEMORY/canonical_writer enforcement gate.",
       "scripts/enforce_retro_signals.py": "enforce_retro_signals.py — second signal source for recurring-pattern-detector.",
       "scripts/exec_state.py": "exec_state.py — producer CLI for execution-state item_iteration telemetry.",
+      "scripts/execution_profile.py": "Measure one explicit local JSONL trace. Never echo commands, paths or messages.\"\"\"",
       "scripts/experimental_ignore.py": "experimental_ignore.py — make git state ENCODE the promotion decision.",
       "scripts/exposure_policy.py": "",
       "scripts/extensions_approve.py": "extensions_approve.py — list pending drafts; approve one (checks -> move into plugin/).\"\"\"",
@@ -1667,6 +1668,7 @@
       "scripts/unit_guard.py": "unit_guard.py — make a wrong unit hard to write and easy to catch.",
       "scripts/ux_triage.py": "Static-scan UX-impacting issues and write queue entries for build-loop Review Sub-step D.",
       "scripts/validate_knowledge.py": "Validate the `.episodic/` + `.semantic/` + `.procedural/` tree.",
+      "scripts/verification_batch.py": "Run explicit independent checks before dependent verification, or inspect a log.\"\"\"",
       "scripts/verification_claim_probe.py": "Re-execute the literal command behind a subagent verification claim.",
       "scripts/verification_progress.py": "Native verification supervision, with portable file logging when Rust is absent.\"\"\"",
       "scripts/verify_deploy.py": "Post-deploy verification gate for the build-loop plugin (Vercel web deploys).",

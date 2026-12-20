@@ -184,6 +184,10 @@ Verify suspected risks before changing behavior. Explicit read-only, report-only
 
 For final Review JSON, classify each finding with boolean `confirmed` and `in_scope` fields: `confirmed` means supported by reproduction or direct source evidence; `in_scope` means authorized for repair by this run. Include the supporting evidence and scope rationale. Run `scripts/review_finding_gate.py --require-classification` on these classified findings. An unresolved confirmed, in-scope finding blocks completion at every severity; closure requires a fixed/resolved state and verification proof. Record a genuinely blocked run as partial, never as a successful review.
 
+### Execution efficiency
+
+Apply [execution efficiency](references/workflow-selection.md#execution-efficiency-on-every-path) on every path. Choose native batching or the [verification helper](../../docs/EXECUTION-EFFICIENCY.md) according to capacity and evidence. Preserve approvals, exit statuses and required checks.
+
 ### Question-led inspections and investigations
 
 Start with the decision the inspection must support. Ask questions that could

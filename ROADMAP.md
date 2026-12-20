@@ -10,6 +10,10 @@
 
 Keep direct, sequential and adaptive routes available. Verify the installed guidance in fresh sessions across both Macs. Check that a small UI change selects affected tests, preserves a borrowed server and closes owned resources. Exercise failure and cancellation.
 
+### Execution efficiency
+
+Use [batched verification and host measurements](docs/EXECUTION-EFFICIENCY.md) where they improve verified delivery. Next, compare successful integration and failure recovery on a shared dependency. Require complete input identity and explicit permission before reusing verification across runs.
+
 ## 2. Prove the benefit
 
 Compare matched coding tasks with native tools and with guidance. Start with one independent change and one shared dependency. Freeze acceptance first. Measure correctness, regressions, elapsed time, tokens, interventions and integration effort. Expand only when another trial could change the decision.

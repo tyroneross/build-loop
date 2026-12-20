@@ -15,6 +15,8 @@ Choose the simplest workflow that covers the risk. Show one representative resul
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/%40tyroneross%2Fbuild-loop)](https://www.npmjs.com/package/@tyroneross/build-loop)
 
+[Execution efficiency](docs/EXECUTION-EFFICIENCY.md) covers parallel checks, failure diagnosis and local measurements for Codex, Claude and Neon.
+
 ## Install
 
 Claude Code:

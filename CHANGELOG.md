@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Added [execution efficiency](docs/EXECUTION-EFFICIENCY.md) guidance, explicit two-stage verification, bounded failure reports and local host comparison.
+
 Remote verification now sends timeout cleanup through standard input so the cleanup process can finish. A failed cleanup reports the scratch path for follow-up. Experiment tests use recent samples to exercise the rolling window throughout the year.
 
 Workflow selection now points agents to the repository North Star, scopes verification to affected behavior and checks the first handoff through its consumer. Codex denies pre-bash requests that require an approval it cannot represent. See the [decisions and evidence](docs/DECISIONS.md).

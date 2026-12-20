@@ -39,6 +39,12 @@ Report the finding first, then evidence, uncertainty and next action. Spend more
 
 Make the method easy to rerun. Identify the inputs and units, define variables and assumptions, and specify the outputs and how to interpret them. Provide the command, expression or code reference needed to reproduce the result. Include seeds, dependencies or tolerances when they affect reproducibility. Reuse a suitable tool or build one when useful. For a one-off use scratch space. Keep a reusable tool with its owning module and tests. Check an independently derived example and a deliberately wrong result. Never let the implementation supply its own only oracle. A tool is optional when direct reasoning is clearer.
 
+## Execution efficiency on every path
+
+Use tool working directories and relative paths. Scope variables to the child. Avoid shared export prefixes. Run independent checks together within capacity, preserving each exit. Check cheap prerequisites and review requirements before expensive dependents. Wait for completion and collect all blockers before retrying. Keep mandatory gates.
+
+Prefer native calls when already efficient. For authorized noninteractive checks, use `python3 scripts/verification_batch.py --jobs N --quick label PROGRAM ARGS --quick other PROGRAM ARGS --verify dependent PROGRAM ARGS` from the plugin root when useful. Use the resolved script path for other working directories. Never wrap a command that needs separate approval. Read complete_output once. Use `--inspect LOG` for missing context and `scripts/execution_profile.py TRACE.jsonl` for explicit local measurements. See the [execution guide](../../../docs/EXECUTION-EFFICIENCY.md).
+
 ## Match behavior and resources to the work
 
 - **Use the source of truth.** Derive variable behavior from current state, policy or events. Use semantic theme tokens that follow live appearance changes. Assert the expected value from the active theme, including when black is correct. For asynchronous behavior, drive tests by completion or cancellation instead of waiting an arbitrary interval. Start work on demand, update on state changes and cancel or unsubscribe when the consumer leaves. Handle missed, duplicate and late events with reconciliation or idempotent operations as needed. Keep fixed values for genuine invariants. Explain why a deadline exists and what happens at expiry. Revoke access on completion or cancellation and enforce a bounded safety expiry even if a signal is lost. Use bounded polling with backoff where notifications are unavailable or unreliable.

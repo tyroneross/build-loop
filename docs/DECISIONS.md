@@ -11,3 +11,7 @@ All four Codex sessions passed the save-state checks. Guided runs took 42.8 vers
 - **Keep reversible work moving.** Record the pending question, rationale and rollback path. Continue independent tasks or build a local preview. Require approval before irreversible changes. An unanswered preview grants no permission to publish.
 
 Track follow-up work in the [roadmap](../ROADMAP.md). Append a dated decision with its evidence when a default changes.
+
+## December 19, 2026 · Execution efficiency
+
+Make execution efficiency a decision on every workflow. The [host comparison](plans/2026-12-19-execution-efficiency.md) showed that a helper can add work when agents need extra reads. Prefer the cheapest path that verifies the same outcome. Provide complete short diagnostics, defer dependent work after failure and preserve native batching. Reconsider automatic selection only after matched successful integrations. No persistent shell, implicit success cache or background transcript collection is enabled.
