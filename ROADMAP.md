@@ -1,0 +1,15 @@
+# Build Loop roadmap
+
+[North Star](NORTH_STAR.md) · [Current capabilities](docs/PRODUCT-STATUS.md) · [Evaluation design](docs/plans/2026-11-16-quality-first-workflows.md)
+
+## 1. Adapt execution to the task
+
+Keep direct, sequential and adaptive routes available. Verify the installed guidance in fresh sessions across both Macs. Check that a small UI change selects affected tests, preserves a borrowed server and closes owned resources. Exercise failure and cancellation.
+
+## 2. Prove the benefit
+
+Compare matched coding tasks with native tools and with guidance. Start with one independent change and one shared dependency. Freeze acceptance first. Measure correctness, regressions, elapsed time, tokens, interventions and integration effort. Expand only when another trial could change the decision.
+
+## 3. Learn from verified outcomes
+
+Use recurring failures to propose narrow improvements. Confirm gains on independent tasks with the same model and constraints. Require independent review before changing defaults. Keep a rollback path and recheck when conditions change.

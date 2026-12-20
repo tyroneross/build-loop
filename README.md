@@ -4,7 +4,9 @@
 
 **Build exceptional software that fulfills the user's intent. Use the resources that earn their cost in better results.**
 
-When quality is equivalent, improve delivery time, cost or effort. Agents choose how to compute and verify results. Make the inputs, variables, outputs and rerun steps clear. Start with one result the owner can judge. Continue reversible development when feedback is pending and protect live data and releases. See the [quality roadmap](docs/plans/2026-11-16-quality-first-workflows.md) and [routing policy](skills/build-loop/references/workflow-selection.md).
+Choose the simplest workflow that covers the risk. Show one representative result early, keep reversible work moving and test the affected workflows together. At equal quality, improve delivery time, cost or effort.
+
+[North Star](NORTH_STAR.md) · [Current capabilities](docs/PRODUCT-STATUS.md) · [Roadmap](ROADMAP.md) · [How agents choose a workflow](skills/build-loop/references/workflow-selection.md)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/%40tyroneross%2Fbuild-loop)](https://www.npmjs.com/package/@tyroneross/build-loop)
