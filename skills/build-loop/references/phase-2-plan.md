@@ -8,6 +8,34 @@
 
 **Goal**: Break work into executable steps, then optimize the plan before execution.
 
+**Reuse assessment for new code.** Before choosing a package, repo or branch, run
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/reuse_plan.py" "<goal>" --repo "$PWD"`.
+Read the implementation and callers. Search adjacent packages by behavior as well as name.
+Extend the existing owner first. Keep common behavior behind a small contract.
+Register optional adapters at the composition root. The core must run without them.
+Avoid imports between sibling modules. Require a second real use before extracting a new abstraction.
+Share compatible build caches, isolate concurrent writers, and justify separate branches by lifecycle or isolation.
+For new code add `--require-reuse` to step 8. Include the following section outside code fences.
+
+## Reuse assessment
+- Assessed: cite relative file paths in backticks and explain behavior and alternatives. For an empty project start with Greenfield and explain the search.
+- Decision: start with reuse, extend or new and explain any missing capability.
+- Core: identify the owner, stable contract and dependency direction.
+- Extension: locate use-specific differences and explain placement.
+- Isolation test: give a command testing core and siblings without the extension.
+- Storage: specify shared inputs, cache keys, output owner, retention and expiry.
+
+Keep the primary checkout complete. Opt into `{"worktree":{"excludeData":["Wiki/raw"]}}`
+in the primary .build-loop/config.json for data-heavy projects. Pass `--include-data` to
+worktree_guard.py when edits or tests need these inputs. In an existing sparse checkout,
+`git sparse-checkout disable` restores tracked files. Preserve failed worktrees and report errors.
+
+For Python projects declaring `module-boundaries.json`, the plan verifier checks static imports.
+Example: `{"python":{"core":["lib/runtime.py"],"reports":["lib/reports.py"]}}`.
+Declare explicit files with unique module names. Keep the composition root outside the listed files.
+Rerun `python3 scripts/module_boundaries.py --repo <target>` after changes. Test removal separately.
+For other languages use the project's compiler or dependency checks and the same isolation test.
+
 0. **Consume the Phase 1 spec-router record (author selection)**: READ `state.json.intent.spec_router` (written by Phase 1 Assess step 11 per `references/capability-routing.md` §"Spec/Plan author router (intent-driven, ordered)"). Do NOT independently re-decide which author skill to call — **branch on `action` first**, then on `skill`:
    - `action: "noop"` → **terminal**: author NOTHING from the router. Skip the author/writing-plans invocation entirely and proceed to step 1's optimization work without drafting a spec. Do not fall through to `writing-plans`.
    - `action: "recommend"` → surface-only: name the recommended `skill` in the report so the lead knows what to run if it chooses, but do NOT auto-invoke it. Then proceed. (Distinct from `call`, which auto-invokes, and `noop`, which skips silently.)
@@ -116,7 +144,7 @@ Readback format (one line, mandatory, before the plan body):
 
 8. **Run `plan-verify`** (deterministic, grep-checkable rules; now includes `no-stop-language` rule):
    ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plan_verify.py <plan.md> --repo "$PWD" --run-id "<run-id>" --json [--ui-target <target>]
+   python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plan_verify.py <plan.md> --repo "$PWD" --run-id "<run-id>" --json [--require-reuse] [--ui-target <target>]
    ```
    Pass `--ui-target <target>` whenever `uiTarget != null`; this activates the
    deterministic UI Container Contract check. Omit it for non-UI plans.

@@ -10,6 +10,8 @@ user-invocable: false
 
 # Build Loop — Orchestrated Development
 
+Before building any new capability, run `python3 scripts/reuse_plan.py "<goal>" --repo <target>` from the plugin root. Read candidate implementations and consumers, including adjacent packages, before deciding. Follow the Reuse assessment contract in `skills/build-loop/references/phase-2-plan.md` even for direct work. Run the plan verifier with `--require-reuse` for new code. Keep the shared runtime independent of optional modules and test removal.
+
 Select an execution structure with [workflow selection](references/workflow-selection.md)
 before loading phase protocols. Direct work and fixed chains follow that reference;
 the six-phase protocol below applies to adaptive orchestration and tasks whose

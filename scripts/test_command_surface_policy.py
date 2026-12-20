@@ -57,6 +57,9 @@ class CommandSurfaceTests(unittest.TestCase):
         codex = (root / "codex-skills/build-loop/SKILL.md").read_text(encoding="utf-8")
         policy = root / "skills/build-loop/references/workflow-selection.md"
         self.assertTrue(policy.is_file())
+        self.assertIn('memory_locator.py" --workdir "$PWD"', policy.read_text())
+        for entry in (claude, codex):
+            self.assertIn("project evidence step on direct and fixed-chain work", entry)
         for entry, canonical in ((claude, "Load the `build-loop:build-loop` skill"),
                                  (codex, "../../skills/build-loop/SKILL.md")):
             self.assertLess(entry.index("workflow-selection.md"), entry.index(canonical))

@@ -5,6 +5,24 @@ by dependencies, uncertainty, risk, and available checks. File count and line
 count alone do not select a workflow. The host's intent owner stays authoritative;
 these are execution structures within that owner.
 
+## Retrieve project evidence before acting
+
+For direct work and fixed chains involving a bug, prior decision, recurring
+symptom, or change to existing behavior, run this once before choosing a fix.
+Use the target checkout as the working directory. Resolve PLUGIN_ROOT from
+this file (three directories up), even when CLAUDE_PLUGIN_ROOT is unset.
+
+```sh
+python3 "$PLUGIN_ROOT/scripts/memory_locator.py" --workdir "$PWD" --query "<short symptom or decision keywords>" --limit 3 --json
+```
+
+Use specific terms without secrets or raw user messages. Open the most relevant
+absolute_path and check it against current code. Treat proposed and unreviewed
+material as leads. If nothing applies, exit 1 indicates no hits. Continue from
+source and distinguish an unavailable lookup from an empty result. Skip unrelated
+small tasks, disabled memory, and duplicate lookups for the same goal. Adaptive
+work uses the existing Phase 1 context_bootstrap.py lookup instead.
+
 ## Choose the evidence before spending resources
 
 Deliver exceptional software that fulfills the user's intent. Use as much reasoning or compute as improves that outcome within authorization and budget. At equal quality require a measured improvement in time, cost, compute or user effort. Unknown quality cannot establish a tie.

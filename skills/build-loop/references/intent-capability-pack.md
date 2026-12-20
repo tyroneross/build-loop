@@ -177,6 +177,44 @@ regex that judged intent *content*; it only answers "does this file belong to th
 
 The prior shape used a regex script to decide whether to run an exploration skill. That regex false-fired on ordinary prose ("auth fails or times out", "returns 200 or 404") and forced exploration detours on concrete goals — violating the no-friction fast-path contract. The LLM judges ambiguity better than a regex can. This protocol is the application of the "host agent is the LLM" principle to intent capture.
 
+## Shared understanding pilot
+
+Use only on an explicit North Star pilot request. Keep routine fixes on Step A.
+For a feature or a new product, preserve the standard restatement and add the
+following to the existing intent packet. Keep the PRD and owner decisions authoritative.
+
+<!-- playback-start -->
+Play back one concrete use in the user's language. Start with what triggers it.
+Show what the person does, what the agent or system does, and what the person
+can observe afterward. Include one plausible failure and how the user recovers.
+Preserve specific exceptions and boundaries that change the outcome. Identify
+the smallest complete experience worth testing and how to tell it worked.
+If two reasonable interpretations change the build, show the consequential
+choice and label the assumption. Never treat a guess as agreement.
+For a new product, group the story by activity and distinguish the first
+release from later steps. Keep routine fixes to one sentence.
+<!-- playback-end -->
+
+Show the playback in the normal plan update. Continue under the existing
+authority rules. On correction, revise the story and affected checks before
+continuing. Carry the decisive step in the packet's workflow and evidence
+fields. At review, exercise the intended result and recovery. A passing build
+alone does not establish either.
+
+Keep a short record in the existing run report for each pilot or deliberately
+matched baseline. Include the run ID, intent revision (hash of the stamped
+intent), variant, task, model and what the user saw. For revisions retain the
+original response and link the replacement. Record separately:
+
+- Owner response (accepted, corrected, rejected or unknown) with direct evidence.
+  Silence, a request to continue and agent inference are unknown.
+- A plan or review decision that used the intent and its source, or unknown.
+- Workflow and recovery results (pass, fail or untested) with evidence.
+- Follow-up questions and rework attributable to misunderstood intent.
+
+Compare similar tasks with the same model and tools. Report coverage and unknowns
+alongside rates. Do not promote based on mention counts or offline replay alone.
+
 ## Intent Packet
 
 Every subagent prompt must include this packet:

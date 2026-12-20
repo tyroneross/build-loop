@@ -493,3 +493,37 @@ def test_plugin_cache_skips_peer_checkouts(tmp_path: Path) -> None:
     assert sync_plugin_cache.sync_full_tree(source, cache, dry_run=False) == 1
     assert (cache / "plugin").is_file()
     assert not (cache / "worktrees").exists()
+
+
+def test_optional_image_storage_after_creation(tmp_path, monkeypatch):
+    home = tmp_path.resolve()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("BUILD_LOOP_SHARE_IMAGES", raising=False)
+    monkeypatch.delenv("BUILD_LOOP_WORKTREE_ROOT", raising=False)
+    monkeypatch.setattr(worktree_guard.sys, "platform", "darwin")
+    main = home / "dev" / "app"
+    _init_git_repo(main)
+    result = worktree_guard.create_guarded_worktree(main, "plain", record=False)
+    assert result["created"] and "image_storage" not in result
+    tool = home / ".local/bin/disk-cleanup"
+    tool.parent.mkdir(parents=True)
+    tool.write_text(
+        "import json, sys\nfrom pathlib import Path\n"
+        "assert sys.argv[1:4] == ['storage','worktree','--checkout']\n"
+        "assert (Path(sys.argv[4]) / 'README.md').read_text() == 'test repo\\n'\n"
+        "print(json.dumps(dict(shared=2,held=0,private_bytes_before=98432,incomplete=False)))\n"
+    )
+    tool.chmod(0o700)
+    result = worktree_guard.create_guarded_worktree(main, "images", record=False)
+    assert result["created"] and result["image_storage"]["shared"] == 2
+    tool.write_text("raise SystemExit(1)\n")
+    result = worktree_guard.create_guarded_worktree(main, "unavailable", record=False)
+    assert result["created"] and not result["error"] and result["image_storage"]["incomplete"]
+    monkeypatch.setenv("BUILD_LOOP_SHARE_IMAGES", "0")
+    result = worktree_guard.create_guarded_worktree(main, "disabled", record=False)
+    assert result["created"] and "image_storage" not in result
+    monkeypatch.delenv("BUILD_LOOP_SHARE_IMAGES")
+    separate = home / "dev" / "easy-terminal" / "repo"
+    _init_git_repo(separate)
+    result = worktree_guard.create_guarded_worktree(separate, "separate", record=False)
+    assert result["created"] and "image_storage" not in result

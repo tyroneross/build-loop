@@ -12,7 +12,7 @@ Scope check first: read `${CLAUDE_PLUGIN_ROOT}/skills/build-loop/references/work
 
 If the selector cannot be read, load the canonical skill and use adaptive orchestration without retrying the selector. Report the missing selector; do not improvise a lighter path.
 
-Follow the selected path. Load the `build-loop:build-loop` skill only for adaptive orchestration, specialist intent routing, resume, or a requirement that needs the full protocol.
+Apply the selector’s project evidence step on direct and fixed-chain work before acting. Follow the selected path. Load the `build-loop:build-loop` skill only for adaptive orchestration, specialist intent routing, resume, or a requirement that needs the full protocol.
 {{else}}
 Load the `build-loop:build-loop` skill. Ask the user what they're building or changing.
 {{/if}}

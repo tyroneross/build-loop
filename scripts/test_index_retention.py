@@ -83,6 +83,23 @@ class _ReceiptFixture(unittest.TestCase):
 
 
 class IndexingTests(_ReceiptFixture):
+    def test_capture_uses_standard_receipt_and_verifies_before_indexing(self):
+        receipt = self.receipt()
+        capture = subprocess.CompletedProcess([], 0, stdout=receipt.read_text())
+        writer = subprocess.CompletedProcess([], 0, stdout='{"ok": true}', stderr='')
+        args = self.argv() + ["--capture", "bench/bench.json", "--profile", "debug"]
+        with mock.patch.object(sys, "argv", args), mock.patch.object(
+                index_retention.subprocess, "run", side_effect=[capture, writer]) as calls:
+            with contextlib.redirect_stdout(io.StringIO()):
+                index_retention.main()
+        capture_args, writer_args = calls.call_args_list
+        self.assertEqual(capture_args.args[0], [
+            "et", "worktrees", "retain", "bench/bench.json", "--repo", str(self.tmp),
+            "--consumer", "demo-proj", "--purpose", "Search latency", "--json", "--profile", "debug"])
+        self.assertIn(self.digest, writer_args.kwargs["input"])
+        self.assertIn("ret-001", writer_args.kwargs["input"])
+
+
     def test_matching_receipt_calls_writer_with_expected_args_and_body(self):
         run, exit_exc, out, _ = self.run_main(self.argv(self.receipt()))
         self.assertIsNone(exit_exc)

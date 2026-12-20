@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "4c2630d908f40eb36fdfb5ea95639c8d72154e683033622f3ab352ad82fad5a5"
+    "content_sha256": "845b4b2a5ad4ad074c2805caa1b054b2ae745e8e0a3ce18b7e71ee7bc960cdf5"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1466,6 +1466,7 @@
       "scripts/model_overrides.py": "Resolve build-loop model tier overrides.",
       "scripts/model_resolver.py": "Host-neutral model-tier resolver with availability fallback.",
       "scripts/model_taxonomy.py": "Two-axis model taxonomy loader — the SINGLE source of truth.",
+      "scripts/module_boundaries.py": "Check declared Python module boundaries without importing the target project.\"\"\"",
       "scripts/ops_state_probe.py": "Operational-state probe: what is actually ON, OFF, CORRUPT, or UNKNOWN.",
       "scripts/optimize_doe.py": "DOE matrix generation + effects analysis for build-loop:optimize.",
       "scripts/optimize_loop.py": "optimize_loop.py — Core loop mechanics for the build-loop optimize skill.",
@@ -1574,6 +1575,7 @@
       "scripts/retrospective/sections.py": "sections.py — assemble the 9 retrospective sections.",
       "scripts/retrospective/synthesize.py": "synthesize.py — entry point for the post-push retrospective.",
       "scripts/retrospective/write.py": "write.py — atomic active write + best-effort durable promotion.",
+      "scripts/reuse_plan.py": "Find existing implementations and check the reuse decision before a build.\"\"\"",
       "scripts/revalidate_self_review_findings.py": "Re-validate self-review findings against current code and disposition the closed ones.",
       "scripts/review_finding_gate.py": "Block final Review on severe or confirmed authorized findings without verified closure.\"\"\"",
       "scripts/review_trigger.py": "Deterministic quality-gate trigger profiler for build-loop Review.",

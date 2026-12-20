@@ -10,6 +10,10 @@ user-invocable: false
 
 ## Purpose
 
+For new code pass `--require-reuse`. Missing reuse evidence blocks implementation.
+See the Reuse assessment contract in `../build-loop/references/phase-2-plan.md`.
+The verifier also checks declared Python module boundaries. Rerun the boundary check after changes.
+
 Catch grep-checkable plan errors before they ship — orphan misclassifications,
 internal numeric drift, route changes without evidence, package-state
 contradictions, missing markers on factual claims, and missing parallel

@@ -142,6 +142,60 @@ def canonical_branch_name(slug: str, chunk: str | None = None) -> str:
     return f"{WORKTREE_BRANCH_PREFIX}{clean_slug}"
 
 
+def sparse_exclusions(main: Path) -> list[str]:
+    """Only explicit data directories in the primary checkout can be omitted."""
+    config = main / ".build-loop/config.json"
+    if not config.exists():
+        return []
+    if config.resolve() != config:
+        raise ValueError("worktree configuration must be a direct file")
+    data = json.loads(config.read_text())
+    policy = data.get("worktree") if isinstance(data, dict) else None
+    if not isinstance(policy, dict):
+        return []
+    exclusions = policy.get("excludeData", [])
+    if not isinstance(exclusions, list):
+        raise ValueError("worktree.excludeData must be a list")
+    for item in exclusions:
+        if (not isinstance(item, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", item)
+                or item.split("/")[-1].lower() not in {"raw", "artifacts", "datasets", "outputs"}
+                or (main / item).resolve() != main / item):
+            raise ValueError(f"Unsafe worktree data exclusion {item!r}")
+    return exclusions
+
+
+def _reuse_checkout_images(main: Path, tree: Path) -> dict[str, Any] | None:
+    """Offer a freshly populated checkout to the owner's optional local storage tool."""
+    project = project_root(main)
+    if (sys.platform != "darwin" or os.environ.get("BUILD_LOOP_SHARE_IMAGES") == "0"
+            or project.name.casefold() == "easy-terminal"
+            or not project.is_relative_to(Path.home() / "dev")
+            or tree.parent != project / CANONICAL_WORKTREE_ROOT):
+        return None
+    tool = Path.home() / ".local/bin/disk-cleanup"
+    try:
+        if not tool.is_file() or not os.access(tool, os.X_OK):
+            return None
+        # Never resolve a command, script or Python import from the new checkout.
+        script = tool.resolve(strict=True)
+        info = script.stat()
+        if info.st_uid != os.getuid() or info.st_mode & 0o022 or script.is_relative_to(tree):
+            return {"incomplete": True}
+        output = subprocess.check_output(
+            [sys.executable, "-I", script, "storage", "worktree", "--checkout", tree],
+            cwd=Path.home(), stderr=subprocess.PIPE, timeout=30,
+            env={"HOME": str(Path.home()), "PATH": os.defpath},
+        )
+        report = json.loads(output)
+        counts = ("shared", "held", "private_bytes_before")
+        if (isinstance(report, dict) and isinstance(report.get("incomplete"), bool)
+                and all(type(report.get(k)) is int and report[k] >= 0 for k in counts)):
+            return {k: report[k] for k in (*counts, "incomplete")}
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        pass
+    return {"incomplete": True}
+
+
 def create_guarded_worktree(
     workdir: Path,
     slug: str,
@@ -155,6 +209,7 @@ def create_guarded_worktree(
     run_id: str | None = None,
     success_criteria: list[str] | None = None,
     goal_source: str | None = None,
+    include_data: bool = False,
 ) -> dict[str, Any]:
     """Create a git worktree under the canonical root and optionally record it.
 
@@ -191,6 +246,7 @@ def create_guarded_worktree(
             raise ValueError("provide a Git checkout root as workdir")
         main = primary_checkout(workdir)
         wt_path = canonical_worktree_path(main, slug)
+        exclusions = [] if include_data else sparse_exclusions(main)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         return {"path": "", "branch": wt_branch, "created": False, "error": str(exc)}
 
@@ -230,7 +286,7 @@ def create_guarded_worktree(
                     "error": f"could not document worktree directory: {exc}"}
 
     result = subprocess.run(
-        ["git", "worktree", "add", "-b", wt_branch, str(wt_path), base],
+        ["git", "worktree", "add", *(["--no-checkout"] if exclusions else []), "-b", wt_branch, str(wt_path), base],
         cwd=str(workdir),
         capture_output=True,
         text=True,
@@ -239,6 +295,18 @@ def create_guarded_worktree(
     if result.returncode != 0:
         error_msg = result.stderr.strip() or f"git worktree add exited with code {result.returncode}"
         return {"path": str(wt_path), "branch": wt_branch, "created": False, "error": error_msg}
+
+    if exclusions:
+        # Start empty. Never populate and then delete a user's data tree.
+        patterns = "/*\n" + "".join(f"!/{item}/\n" for item in exclusions)
+        try:
+            subprocess.run(["git", "sparse-checkout", "set", "--no-cone", "--stdin"],
+                           cwd=wt_path, input=patterns, text=True, capture_output=True, check=True)
+            subprocess.run(["git", "read-tree", "-mu", "HEAD"], cwd=wt_path,
+                           capture_output=True, check=True)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            return {"path": str(wt_path), "branch": wt_branch, "created": True,
+                    "error": f"worktree retained, data selection failed: {exc}"}
 
     if success_criteria is not None:
         from ref_goals import record as record_goal
@@ -280,8 +348,12 @@ def create_guarded_worktree(
                 # log failure is non-fatal; worktree was already created
                 print(f"warning: log_created_ref failed: {exc}", file=sys.stderr)
 
-    return {"path": str(wt_path), "branch": wt_branch, "created": True, "error": None,
-            "goal_status": "recorded" if goal_recorded else "missing_goal"}
+    created = {"path": str(wt_path), "branch": wt_branch, "created": True, "error": None,
+               "goal_status": "recorded" if goal_recorded else "missing_goal"}
+    images = _reuse_checkout_images(main, wt_path)
+    if images is not None:
+        created["image_storage"] = images
+    return created
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -311,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Output result as JSON (default: human-readable)",
     )
+    parser.add_argument("--include-data", action="store_true", help="Populate configured data directories for this task")
     parser.add_argument("--run-id")
     parser.add_argument("--success-criterion", action="append")
     parser.add_argument("--goal-source")
@@ -320,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     result = create_guarded_worktree(
         workdir,
         args.slug,
-        base=args.base,
+        base=args.base, include_data=args.include_data,
         chunk=args.chunk,
         record=not args.no_record,
         purpose=args.purpose,

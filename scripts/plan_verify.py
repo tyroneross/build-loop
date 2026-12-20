@@ -10,7 +10,7 @@ in the Plan Evidence Contract shape. Exits 0 on no BLOCKERs, 1 on BLOCKERs,
 
 Stdlib only: re, pathlib, subprocess, json, argparse, sys.
 
-Rules: delete-with-callers, numeric-drift, route-change-evidence,
+Rules: reuse-assessment, module-boundaries, delete-with-callers, numeric-drift, route-change-evidence,
 package-state, missing-evidence, scope-split, less-invasive-shim,
 tool-without-permission-tier, external-call-without-budget-ceiling,
 risk-surface-change-without-threat-model, schema-migration-full-chain,
@@ -52,6 +52,8 @@ from pathlib import Path
 from typing import Any
 
 from decision_log import load_context_packet
+import reuse_plan
+import module_boundaries
 
 
 # ---------------------------------------------------------------------------
@@ -1792,10 +1794,19 @@ def rule_task_contract(plan_path: Path, lines: list[tuple[int, str]]) -> list[di
 
 
 def run_all(plan_path: Path, repo: Path | None, ui_target: str | None = None,
-            run_id: str | None = None) -> list[dict[str, Any]]:
+            run_id: str | None = None, require_reuse: bool = False) -> list[dict[str, Any]]:
     text = plan_path.read_text(encoding="utf-8")
     lines = strip_fenced_blocks(text)
     findings: list[dict[str, Any]] = []
+    if repo:
+        for issue in module_boundaries.check(repo):
+            findings.append(_finding(rule_id="module-boundaries", claim_kind="dependency", claim_text=issue,
+                evidence={"file": str(repo / "module-boundaries.json"), "line": 1, "snippet": ""},
+                severity="BLOCKER", confidence="high", result="violation", marker="❌"))
+    for issue in reuse_plan.verify(lines, repo, require_reuse):
+        findings.append(_finding(rule_id="reuse-assessment", claim_kind="reuse", claim_text=issue,
+            evidence={"file": str(plan_path), "line": 1, "snippet": ""},
+            severity="BLOCKER", confidence="high", result="no_match", marker="❌"))
     findings.extend(rule_delete_with_callers(plan_path, lines, repo))
     findings.extend(rule_numeric_drift(plan_path, lines))
     findings.extend(rule_route_change_evidence(plan_path, lines))
@@ -2165,6 +2176,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Deterministic plan verifier (build-loop Phase 2 gate).")
     p.add_argument("plan", help="Path to plan markdown file")
     p.add_argument("--repo", help="Repo root for grep checks (defaults to plan file's parent's git root)")
+    p.add_argument("--require-reuse", action="store_true", help="Require an evidence-backed reuse assessment")
     p.add_argument("--ui-target", help="UI target when this plan changes a renderable interface")
     p.add_argument("--run-id", help="Persist this verified plan's decision action for final closeout.")
     p.add_argument("--json", action="store_true", help="Emit findings as JSON")
@@ -2178,7 +2190,7 @@ def main(argv: list[str] | None = None) -> int:
     repo = Path(args.repo).expanduser().resolve() if args.repo else None
 
     try:
-        findings = run_all(plan_path, repo, args.ui_target, args.run_id)
+        findings = run_all(plan_path, repo, args.ui_target, args.run_id, args.require_reuse)
     except Exception as e:  # noqa: BLE001 — verifier-error -> exit 2
         print(f"plan-verify: error: {e}", file=sys.stderr)
         return 2

@@ -1606,3 +1606,12 @@ Confirmed live 2026-04-28: Groq is **3-12× faster (tps)** and **5-10× cheaper*
 | Single-vendor Groq dependency on critical path | Medium | Low — provider abstraction wired in Phases 1/4; Phase 11 swap is config-only when needed |
 | Plan grows beyond user's appetite | Low (was 9d) | Low (now 14d, but reversible per-phase, M1 alone still solves visible bug) |
 | New dependency on dedicated reranker disrupts cutover | (planned in v2.1 thinking) | Eliminated — reranker swap deferred to Phase 11 last step |
+
+## Reuse assessment
+
+- Assessed: `skills/plan-verify/test-fixtures/example-app-v22.md` documents the existing route and query-router classification rules in the example app. The example source lives outside this fixture repository.
+- Decision: extend the existing classifier by moving its rules into one shared implementation used by both routes.
+- Core: the classifier and planner share an intent schema and return structured results independent of display format.
+- Extension: table and chart renderers consume the results through the shared schema.
+- Isolation test: remove the chart renderer and run the classifier, table and plain text cases independently.
+- Storage: use one bounded intent cache keyed by schema version, with entries expiring after 24 hours.

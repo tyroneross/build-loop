@@ -474,3 +474,32 @@ def test_body_index_respects_scope_and_excluded_history(tmp_path):
     content_index.build(tmp_path,incremental=False)
     receipt=locator.locate('zephyr orchid kestrel',project='demo',memory_root=tmp_path,emit_telemetry=False)
     assert [r['path'] for r in receipt['results']]==['projects/demo/lessons/current.md']
+
+
+def test_unscoped_index_metadata_cannot_override_project_directory(tmp_path):
+    paths = ["projects/opal/lessons/cobalt.md", "projects/other/lessons/cobalt.md"]
+    for rel in paths:
+        file = tmp_path / rel
+        file.parent.mkdir(parents=True)
+        file.write_text("# Cobalt retry")
+    _write_index(tmp_path, [
+        _row(tmp_path, rel, title="Cobalt retry", project="_unscoped",
+             tags=[], status="proposed") for rel in paths
+    ])
+    hits = locator.locate("cobalt retry", project="opal", memory_root=tmp_path,
+                          emit_telemetry=False)["results"]
+    assert [(h["path"], h["project"], h["status"]) for h in hits] == [
+        (paths[0], "opal", "proposed")]
+
+
+def test_failed_read_log_keeps_results_without_phantom_receipt(tmp_path):
+    lesson = tmp_path / "lessons/cobalt.md"
+    lesson.parent.mkdir()
+    lesson.write_text("# Cobalt retry")
+    _write_index(tmp_path, [_row(tmp_path, "lessons/cobalt.md", title="Cobalt retry",
+                                 project="_global", tags=[])])
+    receipt = locator.locate("cobalt retry", memory_root=tmp_path,
+                             telemetry_path=lesson / "impossible.jsonl")
+    assert receipt["results"][0]["path"] == "lessons/cobalt.md"
+    assert receipt["telemetry_correlation_id"] is None
+    assert "telemetry_write_failed" in receipt["reasons"]

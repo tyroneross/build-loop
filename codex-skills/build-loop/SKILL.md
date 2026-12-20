@@ -9,6 +9,8 @@ public-justification: "Codex has no commands surface, so a skill is the only way
 
 # Build Loop
 
+Before building any new capability, run `python3 scripts/reuse_plan.py "<goal>" --repo <target>` from the plugin root. Read candidate implementations and consumers, including adjacent packages, before deciding. Follow the Reuse assessment contract in `skills/build-loop/references/phase-2-plan.md` even for direct work. Run the plan verifier with `--require-reuse` for new code. Keep the shared runtime independent of optional modules and test removal.
+
 This is the only public Codex entrypoint. Route the user's plain-language goal
 through the canonical workflow without asking them to choose a mode or helper.
 
@@ -18,7 +20,7 @@ If the selector cannot be read, load the canonical skill and use adaptive orches
 
 Higher-priority instructions and required repository checks still apply.
 
-Follow the selected path. For adaptive orchestration, specialist intent routing,
+Apply the selector’s project evidence step on direct and fixed-chain work before acting. Follow the selected path. For adaptive orchestration, specialist intent routing,
 resume, or a requirement that needs the full protocol, load the canonical workflow:
 
 ```text
