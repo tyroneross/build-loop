@@ -7,8 +7,8 @@ The labels are MECE on the *output action shape* the orchestrator must take:
 
   SAFE       proceed on the main worktree, no prompt
   RISKY      proceed on an isolated worktree-branch, push branch, continue main
-  DECISION   implementer surfaced novel_decisions[] — auto-pick in long-mode,
-             escalate to operator in normal-mode
+  DECISION   record each open choice, isolate reversible previews and keep
+             consequential effects pending while unrelated work continues
   PRODUCTION irreversible *and* production-targeted — always escalate
 
 MECE proof. Every action satisfies exactly one of:
@@ -571,21 +571,51 @@ def _deployment_target(command: str) -> str:
 # A3. Decision pickability from envelope
 # ---------------------------------------------------------------------------
 
+def _followup(entry: Any) -> dict[str, Any]:
+    """Scope the hold to one choice. This advice cannot authorize an effect."""
+    if not isinstance(entry, dict):
+        entry = {}
+    fields = ('decision_id', 'recommended_default', 'rationale', 'undo')
+    preview = (entry.get('environment') == 'development'
+               and entry.get('user_impact') in ('minor', 'major', 'none')
+               and entry.get('reversible') is True
+               and entry.get('live_data') is False
+               and entry.get('external_effect') is False
+               and all(isinstance(entry.get(k), str) and entry[k].strip() for k in fields))
+    return {
+        'decision_id': entry.get('decision_id'),
+        'next_step': 'isolated_preview' if preview else 'independent_work',
+        'follow_up': 'assumption_register' if preview else 'decision_queue',
+        'hold_external_effects': True,
+        'confirmation_required': not preview or entry.get('user_impact') == 'major' or entry.get('confidence') == 'low',
+        'rationale': entry.get('rationale'),
+        'undo': entry.get('undo') if preview else None,
+    }
+
+
 def _decision_state(envelope: dict[str, Any]) -> tuple[str, str]:
     """Return (state, reason).
-    state ∈ {"none", "pickable", "low_confidence", "malformed"}
+    state ∈ {"none", "pickable", "low_confidence", "malformed", "needs_confirmation"}
     """
-    novel = envelope.get("novel_decisions") or []
-    if not isinstance(novel, list) or not novel:
+    novel = envelope.get("novel_decisions", [])
+    if not isinstance(novel, list):
+        return "malformed", "novel_decisions must be a list"
+    if not novel:
         return "none", ""
-
+    seen = set()
     for i, entry in enumerate(novel):
         if not isinstance(entry, dict):
             return "malformed", f"novel_decisions[{i}] not an object"
+        ident = entry.get("decision_id")
+        if not isinstance(ident, str) or not ident.strip() or ident in seen:
+            return "malformed", f"novel_decisions[{i}] missing or duplicate decision_id"
+        seen.add(ident)
         if not entry.get("recommended_default"):
             return "malformed", f"novel_decisions[{i}] missing recommended_default"
-        if entry.get("confidence") == "low":
-            return "low_confidence", f"novel_decisions[{i}] confidence=low"
+    if any(entry.get("confidence") == "low" for entry in novel):
+        return "low_confidence", "surface uncertainty and continue independent work"
+    if any(_followup(entry)["confirmation_required"] for entry in novel):
+        return "needs_confirmation", "hold affected effects and continue independent work"
 
     return "pickable", f"{len(novel)} pickable decisions"
 
@@ -649,6 +679,8 @@ def classify(
             matched_rule=f"envelope:{dstate}",
             delegated_to="envelope",
             decision_state=dstate,
+            followups=[] if dstate == "malformed" else [
+                _followup(entry) for entry in envelope["novel_decisions"]],
         )
 
     # 6. RISKY — broad-blast files (only if reversible + non-prod + no decision)

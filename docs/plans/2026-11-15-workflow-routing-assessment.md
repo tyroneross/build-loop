@@ -1,5 +1,7 @@
 # Route Build Loop by task shape
 
+Current direction: [quality-first adaptation and continuous improvement](2026-11-16-quality-first-workflows.md). The earlier assessment below provides the baseline.
+
 Build Loop should retain one entrypoint and choose direct execution, a fixed
 chain, or adaptive orchestration. Parallel workers and evaluator-driven iteration
 are additions to those structures. Keep cross-run memory available without

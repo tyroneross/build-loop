@@ -165,7 +165,7 @@ def test_override_replaces_defaults(configured_workdir: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_decision_pickable(empty_workdir: Path) -> None:
+def test_decision_requires_explicit_preview_scope(empty_workdir: Path) -> None:
     envelope = {
         "novel_decisions": [
             {
@@ -178,7 +178,12 @@ def test_decision_pickable(empty_workdir: Path) -> None:
     }
     result = classify_action.classify(empty_workdir, envelope=envelope)
     assert result["classification"] == "DECISION"
+    assert result["decision_state"] == "needs_confirmation"
+    envelope["novel_decisions"][0].update(environment="development", reversible=True,
+        user_impact="minor", external_effect=False, live_data=False, rationale="clarity", undo="drop preview")
+    result = classify_action.classify(empty_workdir, envelope=envelope)
     assert result["decision_state"] == "pickable"
+    assert not result["followups"][0]["confirmation_required"]
 
 
 def test_decision_low_confidence(empty_workdir: Path) -> None:
@@ -738,3 +743,62 @@ def test_gh_reads_are_read_only(command: str) -> None:
 ])
 def test_gh_writes_are_not_read_only(command: str) -> None:
     assert not classify_action._is_read_only(command)
+
+
+def test_pending_decisions_keep_reversible_preview_separate(empty_workdir: Path) -> None:
+    preview = dict(decision_id='nav', environment='development', recommended_default='tabs',
+                   reversible=True, live_data=False, external_effect=False, user_impact='major',
+                   rationale='Expose frequent actions', undo='Remove preview branch')
+    live = dict(preview, decision_id='profile', live_data=True)
+    result = classify_action.classify(empty_workdir, envelope={'novel_decisions': [preview, live]})
+    assert result['decision_state'] == 'needs_confirmation'
+    local, remote = result['followups']
+    assert local['next_step'] == 'isolated_preview' and local['confirmation_required']
+    assert remote['next_step'] == 'independent_work' and remote['confirmation_required']
+    for key in ('undo', 'live_data', 'environment', 'reversible', 'external_effect', 'user_impact'):
+        partial = dict(preview)
+        del partial[key]
+        result = classify_action.classify(empty_workdir, envelope={'novel_decisions': [partial]})
+        assert result['followups'][0]['next_step'] == 'independent_work'
+
+
+def test_preview_surfaces_until_owner_answers() -> None:
+    import assumption_register
+    reg = assumption_register.new_register('nav', 'Preview', 'fixture')
+    row = reg['rows'][0]
+    row['kind'] = 'preview'
+    row['undo'] = 'Remove preview branch'
+    assert assumption_register.read_back(reg)['pending_previews'][0]['undo'] == row['undo']
+    for pick, key in ((0, 'confirmations'), (1, 'overrides')):
+        row['decision']['pick'] = pick
+        report = assumption_register.read_back(reg)
+        assert not report['pending_previews'] and len(report[key]) == 1
+
+
+def test_malformed_sibling_precedes_hold(empty_workdir: Path) -> None:
+    unsafe = dict(decision_id='d1', recommended_default='test', live_data=True)
+    for rows in ([unsafe, None], [unsafe, unsafe], 'unknown'):
+        result = classify_action.classify(empty_workdir, envelope={'novel_decisions': rows})
+        assert result['decision_state'] == 'malformed' and not result['followups']
+
+
+def test_record_preview_rejects_live_or_duplicate_without_losing_owner_pick(tmp_path: Path) -> None:
+    import assumption_register as register
+    import json
+    import pytest
+    path = tmp_path / 'navigation' / 'register.json'
+    entry = dict(decision_id='tabs', title='Navigation', recommended_default='Tabs',
+                 alternative='Sidebar', evidence='preview.txt', user_impact='major',
+                 what_i_did='Made a local text preview', undo='Remove preview.txt',
+                 consequence='Smaller screens lose room for additional tabs.',
+                 rationale='Keep more width for maps', environment='development',
+                 reversible=True, live_data=False, external_effect=False)
+    register.record_preview(path, entry)
+    data = json.loads(path.read_text())
+    assert register.read_back(data)['pending_previews'][0]['id'] == 'tabs'
+    data['rows'][0]['decision']['pick'] = 1
+    path.write_text(json.dumps(data))
+    for attempt in (entry, dict(entry, decision_id='profile', live_data=True)):
+        with pytest.raises(register.RegisterError):
+            register.record_preview(path, attempt)
+    assert json.loads(path.read_text()) == data

@@ -66,8 +66,7 @@ actual baseline trace/configuration showing no added loop. Confirm matching mode
 identity, host, permissions, available tools, memory corpus and preference context.
 Inspect external artifact-quality checks and completion evidence; self-reported
 JSON does not authenticate these claims. Missing provenance or unknown identity
-is `rethink`, never approval. Verify the declared pair count and meaningful quality
-gain against the consequences of this task; the legacy eight-row check below does
+is `rethink`, never approval. Verify the declared pair count, applicable dimension floors and either a meaningful quality gain or a prespecified resource improvement with verified nonregression. Check for noise and hidden tradeoffs. For older contracts require the quality gain. Remember that the legacy eight-row check below does
 not substitute for the frozen matched-study design. Small samples cannot establish
 population superiority or optimal routing.
 

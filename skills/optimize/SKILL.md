@@ -10,15 +10,9 @@ user-invocable: false
 
 When a benchmark will support future comparisons, retain the selected raw samples, test conditions and verifier result at the end of the experiment using [build output retention](../../references/build-output-retention.md).
 
-Improve a number you can measure. Build time. Lines of code. Response time. Token cost. Anything where you can write a one-line command that returns a number.
+Protect the user outcome first. Define quality, evidence and a minimum useful improvement before changing a metric. Extra computation is worthwhile when it demonstrably improves the result within budget. Reject shortcuts that hide regressions.
 
-Two modes.
-
-**Multi-variable mode (default).** Run multiple tests in a single experiment using Design of Experiments. You can test six variables at once instead of one. The skill plans the test matrix, runs each combination, and measures the metric on each. It tells you which variable really moved the number. It also tells you which variables only seemed to matter because they happened to vary alongside the real cause. Two to three variables needs four to eight runs. Four to seven variables needs eight runs. Eight or more uses a screening pass that handles up to eleven in twelve runs.
-
-**One-variable mode (fallback).** When you only have one thing to try, the skill loops one change at a time. Try a tweak. Measure. Keep it if the number improves. Revert if it does not. Cheaper to set up. Cannot see interactions.
-
-Both modes keep what works and revert what does not. The metric is the only judge. No vibes-based "this looks better."
+Start with the smallest comparison that can change the decision. For subjective output show one representative artifact and correct clear misses. For one factor use a matched comparison. For interacting factors consider the existing DOE matrix. Record confounding and confirm an apparent effect on fresh cases. For prevalence estimates use a defined population, stratified random sample and a precision target. Neither a convenient sample nor an exploratory screen proves general superiority.
 
 ## When to Use
 

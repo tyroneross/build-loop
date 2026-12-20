@@ -128,5 +128,34 @@ class RouteDecisionTests(unittest.TestCase):
             self.assertEqual(v["tier"], "code")  # >5 means 6+; 5 stays code
 
 
+    def test_advice_preserves_review_and_checks_marginal_cost(self) -> None:
+        signals = dict(uncertain=False, high_risk=False, dependent_steps=True,
+                       independent_work=True, independent_review=False,
+                       specialist_needed=False, reusable_session=False,
+                       saved_seconds=40, overhead_seconds=45, setup_tokens=3000,
+                       remaining_tokens=5000)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'signals.json'
+
+            def check(**kwargs):
+                path.write_text(json.dumps(dict(signals, **kwargs)))
+                return json.loads(run("--work-signals", str(path)).stdout)
+
+            self.assertEqual(check()['structure'], 'fixed-chain')
+            self.assertTrue(check()['independent_review_required'])
+            self.assertEqual(check()['implementation'], 'lead')
+            self.assertEqual(check(saved_seconds=60)['implementation'], 'parallel')
+            self.assertEqual(check(high_risk=True)['structure'], 'adaptive')
+            self.assertEqual(check(dependent_steps=False)['structure'], 'direct')
+            self.assertEqual(check(specialist_needed=True)['implementation'], 'specialist')
+            self.assertEqual(check(saved_seconds=60, setup_tokens=None)['implementation'], 'lead')
+            self.assertEqual(check(saved_seconds=60, setup_tokens=6000)['implementation'], 'lead')
+            self.assertEqual(check(reusable_session=True)['implementation'], 'lead')
+            self.assertEqual(check(reusable_session=True, saved_seconds=60)['implementation'], 'reuse')
+            self.assertEqual(check(specialist_needed=True, setup_tokens=None)['implementation'], 'pending')
+            path.write_text('{"uncertain": "false"}')
+            self.assertNotEqual(run("--work-signals", str(path)).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

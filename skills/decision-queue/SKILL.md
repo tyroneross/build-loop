@@ -12,6 +12,8 @@ companion_assets:
 
 # Decision Queue
 
+Separate withheld effects from reversible previews. Link the existing assumption register for work already tried. Keep live-data and release approvals separate. Continue independent work while waiting. See [pending feedback](../../references/keep-going-policy.md#pending-feedback).
+
 Build an interactive Artifact that lists every pending decision as a card —
 decision, why it needs the user, impact, options, recommendation, a response
 control, and a save button — so the user can answer at their own pace and

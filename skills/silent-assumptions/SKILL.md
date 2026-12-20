@@ -15,6 +15,8 @@ namespace: .build-loop/decisions/<slug>/   (central mirror: build-loop-memory/pr
 
 # silent-assumptions — expose the calls you made without asking
 
+Record consequential development previews when made. Use `record-preview` to link the decision ID and set `kind: preview`. Include `undo` with removal steps for pending readback, rationale, evidence and options. Show the owner the result for keep, change or reject. Follow [pending feedback](../../references/keep-going-policy.md#pending-feedback).
+
 Doing ordinary work you make dozens of judgement calls the user never sees.
 Each is defensible. None was surfaced. The user finds out only when a result is
 wrong, and then cannot tell which call caused it.

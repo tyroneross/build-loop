@@ -9,6 +9,8 @@ user-invocable: false
 
 # Build-Loop Self-Improvement (Phase 6 Learn)
 
+For new workflow comparisons use the [quality and resource policy](../../docs/plans/2026-11-16-quality-first-workflows.md). Investigate a decisive failure before expanding the experiment. Keep adoption subject to approval.
+
 This skill runs after Review-G completes, or on demand. The deterministic runner detects recurring patterns and returns explicit work orders only when judgment is required.
 
 **Principle:** auto-draft, notify, experiment, decide based on evidence. User can always remove. A/B comparison is small and focused — one metric, short sample, clear decision rule.

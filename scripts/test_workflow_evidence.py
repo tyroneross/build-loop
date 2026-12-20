@@ -318,3 +318,54 @@ def test_legacy_pass_word_is_read_as_pass_and_unknown_stays_ineligible():
     result = compare(c, runs, 'compatibility')
     assert not result['eligible_for_review']
     assert any('run outcome missing or unknown' in reason for reason in result['reasons'])
+
+
+def scored(tie=False):
+    from workflow_evidence import DIMENSIONS
+    contract, runs = fixture()
+    contract['quality_policy'] = dict(floors=dict.fromkeys(DIMENSIONS, .7),
+                                      excluded={}, metric='tokens', minimum_saving=.2)
+    for run in runs:
+        row = run['harness']['workflow_evaluation']
+        row.update(dimension_scores=dict.fromkeys(DIMENSIONS, .8), cost_usd=.01)
+        if tie and row['arm'] == 'candidate':
+            row.update(quality=.5, tokens=80)
+        elif row['arm'] == 'baseline' and not tie:
+            row['dimension_scores']['intent'] = .5
+    return contract, runs
+
+
+def test_quality_gain_can_cost_more_but_cannot_hide_regression():
+    contract, runs = scored()
+    assert compare(contract, runs, 'compatibility')['eligible_for_review']
+    obs(runs)['dimension_scores']['security'] = .75
+    result = compare(contract, runs, 'compatibility')
+    assert not result['eligible_for_review']
+    assert 'security' in str(result['reasons'])
+
+
+def test_quality_tie_requires_real_saving_and_no_trade_down():
+    contract, runs = scored(tie=True)
+    result = compare(contract, runs, 'compatibility')
+    assert result['review_basis'] == 'equal_quality_resource_saving'
+    assert result['eligible_for_review']
+    for change in (dict(tokens=81), dict(cost_usd=.02), dict(duration_s=None),
+                   dict(dimension_scores={}), dict(quality=.49), dict(accepted=False)):
+        changed = copy.deepcopy(runs)
+        obs(changed).update(change)
+        assert not compare(contract, changed, 'compatibility')['eligible_for_review']
+    del contract['quality_policy']['floors']['experience']
+    assert compare(contract, runs, 'compatibility')['status'] == 'insufficient_evidence'
+    contract['quality_policy']['excluded']['experience'] = 'Internal data conversion only'
+    assert compare(contract, runs, 'compatibility')['status'] == 'insufficient_evidence'
+    for run in runs:
+        del run['harness']['workflow_evaluation']['dimension_scores']['experience']
+    assert compare(contract, runs, 'compatibility')['eligible_for_review']
+
+
+def test_small_quality_gain_does_not_disqualify_real_saving():
+    contract, runs = scored(tie=True)
+    obs(runs).update(quality=.51)
+    obs(runs)['dimension_scores']['intent'] = .81
+    result = compare(contract, runs, 'compatibility')
+    assert result['eligible_for_review'] and result['review_basis'] == 'preserved_quality_resource_saving'

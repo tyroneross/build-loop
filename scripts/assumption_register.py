@@ -179,6 +179,8 @@ def check(reg: dict[str, Any]) -> list[dict[str, str]]:
             err(w, f"duplicate id {rid!r}")
         seen.add(rid)
 
+        if r.get("kind") == "preview" and not str(r.get("undo") or "").strip():
+            err(w, "preview requires an undo step")
         if r.get("leverage") not in LEVERAGE:
             err(w, f"leverage must be one of {', '.join(LEVERAGE)}")
         if r.get("trigger_class") not in TRIGGER_CLASSES:
@@ -265,6 +267,11 @@ def read_back(reg: dict[str, Any]) -> dict[str, Any]:
             "notes": len(notes),
             "high_leverage_unreviewed": len(open_high),
         },
+        "pending_previews": [
+            {key: row.get(key) for key in ("id", "title", "what_i_did", "why_and_cost",
+                                           "consequence", "evidence", "undo", "options")}
+            for row in rows if row.get("kind") == "preview" and (row.get("decision") or {}).get("pick") is None
+        ],
         # Ordered by what changes the agent's behaviour most.
         "overrides": overrides,
         "notes": notes,
@@ -566,6 +573,45 @@ def build(reg: dict[str, Any], outdir: Path, dash_path: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def record_preview(path: Path, entry: dict[str, Any]) -> None:
+    """Record one completed local preview without replacing an owner's answer."""
+    from atomic_io import LockedFile, atomic_write_bytes
+    from classify_action import classify
+
+    if not isinstance(entry, dict):
+        raise RegisterError("expected one decision object")
+    result = classify(path.parent, envelope={"novel_decisions": [entry]})
+    followups = result.get("followups", [])
+    if not followups or followups[0]["next_step"] != "isolated_preview":
+        raise RegisterError("record only reversible development previews")
+    fields = ("title", "what_i_did", "consequence", "evidence", "alternative")
+    if any(not isinstance(entry.get(k), str) or not entry[k].strip() for k in fields):
+        raise RegisterError("required preview fields: " + ", ".join(fields))
+    if entry["recommended_default"].strip() == entry["alternative"].strip():
+        raise RegisterError("provide a distinct alternative")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with LockedFile(path):
+        if path.exists():
+            reg = _read(path)
+        else:
+            reg = new_register(path.parent.name, "Provisional decisions", str(Path.cwd()))
+            reg["rows"] = []
+        row = {k: entry[k] for k in ("title", "what_i_did", "consequence", "evidence", "undo")}
+        row.update(id=entry["decision_id"], kind="preview", area="Development",
+                   leverage="high" if entry["user_impact"] == "major" else "med",
+                   trigger_class="other", why_and_cost=entry["rationale"],
+                   options=[dict(label=entry["recommended_default"], detail=entry["what_i_did"],
+                                 is_default=True),
+                            dict(label=entry["alternative"], detail=entry["consequence"])],
+                   decision=dict(pick=None, note="", reviewed_at=None))
+        reg["rows"].append(row)
+        errors = [f["message"] for f in check(reg) if f["severity"] == "error"]
+        if errors:
+            raise RegisterError(", ".join(errors))
+        reg["updated_at"] = _now()
+        atomic_write_bytes(path, (json.dumps(reg, indent=2) + "\n").encode())
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="assumption_register",
@@ -579,6 +625,10 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--repo", required=True)
     n.add_argument("--session", default="")
     n.add_argument("-o", "--output", required=True)
+
+    preview = sub.add_parser("record-preview", help="append a reviewable development choice")
+    preview.add_argument("register")
+    preview.add_argument("entry", help="one decision JSON file")
 
     c = sub.add_parser("check", help="validate a register; exit 1 on any error")
     c.add_argument("register")
@@ -611,6 +661,11 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     try:
+        if args.cmd == "record-preview":
+            record_preview(Path(args.register), _read(args.entry))
+            print(f"Pending owner review in {args.register}")
+            return 0
+
         if args.cmd == "new":
             reg = new_register(args.slug, args.title, args.repo, args.session)
             Path(args.output).write_text(
@@ -647,6 +702,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"    instead of: {o['instead_of']}")
                 if o["note"]:
                     print(f"    note      : {o['note']}")
+            for item in out["pending_previews"]:
+                print(f"  PREVIEW {item['id']}: {item['title']} — {item['why_and_cost']}")
+                print(f"    Undo: {item['undo']}")
             for h in out["high_leverage_unreviewed"]:
                 print(f"\n  UNRULED (high) {h['id']}: {h['title']}")
             return 0

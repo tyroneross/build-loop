@@ -2,6 +2,8 @@
 
 # Phase 4: Review (full protocol)
 
+Check the original comparison and user journey. Challenge the result with an independently derived counterexample. Reject any material regression hidden by an average. Review applicable quality dimensions before considering savings.
+
 > Loaded from `skills/build-loop/SKILL.md` summary. Contains the seven sub-steps A–G including Sub-step F Auto-Resolve with all 4 routing arms (auto/warn/confirm/block).
 
 ## Phase 4: Review — Critic, Validate, Fact-Check, Simplify, Auto-Resolve, Report

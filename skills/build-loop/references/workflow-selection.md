@@ -5,6 +5,36 @@ by dependencies, uncertainty, risk, and available checks. File count and line
 count alone do not select a workflow. The host's intent owner stays authoritative;
 these are execution structures within that owner.
 
+## Choose the evidence before spending resources
+
+Deliver exceptional software that fulfills the user's intent. Use as much reasoning or compute as improves that outcome within authorization and budget. At equal quality require a measured improvement in time, cost, compute or user effort. Unknown quality cannot establish a tie.
+
+1. **Define success.** Name the user outcome and what must stay true. Preserve the original comparison, units and success condition. Answer an exact claim as equality first. Never silently replace it with a threshold or rounding tolerance. Check intent, correctness, user experience, edge cases and recovery, integration, security, performance at expected scale, and engineering quality. Identify applicable risks and observable evidence. Explain exclusions. A critical failure vetoes an otherwise good result.
+2. **Find the owner.** Inspect the repository hierarchy, callers, existing abstractions and tests before adding files. Put changes beside the behavior they extend. Preserve dependency direction. Use import cycles, churn or dispersed edits to investigate confusing boundaries. Entropy depends on how files are grouped and sampled. Never reorganize solely to improve a score.
+3. **Choose the method.** Use a calculator or small script for arithmetic, a parser or index for large searches and a reproducible query for counts. Check inputs, units, duplicates and exclusions. Give the model the relevant evidence, contradictions and gaps for judgment. Verify an apparent absence with another method before relying on it.
+4. **Ask what could disprove the claim.** Choose the cheapest decisive check first. For a bounded behavior try a representative success and the most revealing boundary or failure. Stop optional exploration when the decision is settled. Preserve required checks, high-risk cases, independent review and final integrated verification. Expand on surprises or missing coverage.
+5. **Match evidence to the claim.** For a population estimate, define the population, error tolerance and sampling plan first. Randomly sample within relevant groups, record the seed, weight by prevalence and inspect rare critical cases separately. For causal comparisons, freeze cases and outcomes, block by host and task, randomize or counterbalance order and isolate the change. Check interacting factors together when needed. Set a stopping rule before collecting outcomes. Two probes can falsify a claim without estimating a failure rate.
+
+Report the finding first, then evidence, uncertainty and next action. Spend more when the next check could change the decision or reveal consequential harm. Avoid repeating checks that add no information.
+
+If no suitable tool exists, build the smallest useful calculator, parser, query, decision table, simulator or verifier. Prefer existing tools when they fit. For a one-off use scratch space. Keep a reusable tool with its owning module and tests. Check an independently derived example and a deliberately wrong result. Never let the implementation supply its own only oracle. A tool is optional when direct reasoning is clearer.
+
+## When waiting for feedback
+
+Flag the question immediately. Hold only the affected action. Continue independent work. For a reversible development choice, use an isolated preview with synthetic data, log why it fits the goal and how to undo it, and show the actual result for keep, change or reject. Check the undo against the actual change. For a newly created disposable preview, remove only that preview to undo it and keep the decision history separately. For edits, restore just your change. State when the host must verify the result. Prototype distinct alternatives when seeing them would make the choice easier. Leave live data, external effects and consequential releases pending explicit authority. See [continuation and review](../../../references/keep-going-policy.md#pending-feedback).
+
+## Show the first result before scaling
+
+For a knowledge graph, retrieval result, design or other judgment-heavy output, start with one real representative result. Show the actual artifact or excerpt and the intended user task. Preserve the exact relationship in the source. Lead with unknown if the requested fact is missing. State the supported relationship separately and never infer a stronger one. Add a contrasting case only if it clarifies a choice. A clear miss stops the batch. Capture the specific defect, correct the cause and rerun that case before expanding. If the decision depends on the owner's taste, ask at this point and continue independent work. Silence is not approval.
+
+If owner feedback is pending or the first result is wrong, stop the sample at one and work on another task. Never precommit to a batch size. Once the direction works, select a few meaningfully different uses only if needed. State which uncertainty each adds. Stop when the decision is clear. Run larger studies only for remaining risks, required coverage or a justified statistical claim. Sampling subjective results never substitutes for integrity checks on every record when those checks are cheap.
+
+## Decide whether another agent helps
+
+Stay in the current session when it has the context and the next step is short or dependent. Delegate within host permissions for required independence, distinct expertise or independent work that shortens delivery. Estimate launch, context reload, tool setup, coordination and integration against expected benefit. Count cached and uncached inputs separately when known. Unknown cost is not free.
+
+Reuse an eligible session if that preserves independence. Send the smallest sufficient brief with the outcome, relevant paths and revision, constraints, owned scope, acceptance check and expected return. Link original evidence for verification. Avoid replaying the whole conversation or asking several workers to scan the same sources. Request a finding, evidence and unresolved risk. Reconsider staffing after the first result. Never drop a required reviewer to save tokens.
+
 ## Preserve intent and authority
 
 - Honor an execution structure selected by the user or upstream dispatcher;
@@ -93,6 +123,8 @@ Preserve completed evidence and remaining budget; do not restart or repeat passe
 checks without a relevant change. A local defect with a known correction can stay
 in the fixed chain.
 
+For a consequential staffing choice use the optional `scripts/route_decision.py --work-signals <file>` [example](../../../docs/plans/2026-11-16-quality-first-workflows.md#how-to-use-the-implementation). Treat advice as input to existing authority, capacity, independence and scope checks. Never create a file merely to route a trivial task.
+
 ## Add patterns only when useful
 
 **Parallelization** adds independent tasks with disjoint ownership, or independent
@@ -165,7 +197,7 @@ is unknown, not zero. Preserve timeouts, failed attempts, all assigned arms, res
 costs and measurement evidence. Development/posthoc checks generate hypotheses;
 fresh held-out tasks evaluate them. Do not train and validate on the same cases.
 
-The evaluator requires all assigned pairs, the prespecified quality gain, no
+New studies use the [dimension and resource policy](../../../docs/plans/2026-11-16-quality-first-workflows.md#how-to-use-the-implementation). A measured tie or subthreshold gain requires the frozen resource improvement and no regression. Legacy evaluation requires all assigned pairs, the prespecified quality gain, no
 per-case quality regression, accepted completed candidates, and measured user
 intervention counts that do not increase. Count does not measure user time or
 difficulty; those remain separate coverage gaps. Time/token deltas remain separate, including null

@@ -46,6 +46,59 @@ def _date(value: Any) -> datetime:
     return parsed
 
 
+DIMENSIONS = frozenset(('intent', 'correctness', 'experience', 'resilience',
+                        'integration', 'security', 'performance', 'engineering'))
+RESOURCES = ('duration_s', 'tokens', 'cost_usd')
+
+
+def _policy(contract: dict) -> dict | None:
+    """Freeze applicability, minimum scores and the one efficiency hypothesis."""
+    if 'quality_policy' not in contract:
+        return None
+    policy = contract['quality_policy']
+    if not isinstance(policy, dict) or set(policy) != {'floors', 'excluded', 'metric', 'minimum_saving'}:
+        raise ValueError('quality_policy requires floors, excluded, metric and minimum_saving')
+    floors, excluded = policy['floors'], policy['excluded']
+    if (not isinstance(floors, dict) or not isinstance(excluded, dict)
+            or not {'intent', 'correctness'} <= floors.keys()
+            or floors.keys() | excluded.keys() != DIMENSIONS or floors.keys() & excluded.keys()
+            or not all(_text(reason) for reason in excluded.values())
+            or not all(_number(v) and 0 < v <= 1 for v in floors.values())):
+        raise ValueError('cover every dimension with a positive floor or justified exclusion')
+    saving = policy['minimum_saving']
+    if policy['metric'] not in RESOURCES or not _number(saving) or not 0 < saving <= 1:
+        raise ValueError('choose one resource and a minimum_saving fraction in (0,1]')
+    return policy
+
+
+def _assess_policy(policy: dict, pairs: list[dict], result: dict) -> None:
+    """No averaging away a regression. A tie must improve the frozen resource."""
+    reasons = result['reasons']
+    equal = True
+    for pair in pairs:
+        for key, floor in policy['floors'].items():
+            before, after = pair['dimensions'][key]
+            if after < floor or after < before:
+                reasons.append(f"{pair['case_id']}: {key} below floor or regressed")
+            equal = equal and before == after
+    if reasons or result['mean_quality_gain'] >= result['minimum_quality_gain'] or math.isclose(
+            result['mean_quality_gain'], result['minimum_quality_gain'], rel_tol=1e-12, abs_tol=0):
+        return
+    result['review_basis'] = ('equal_quality_resource_saving'
+                              if equal and all(p['quality_delta'] == 0 for p in pairs)
+                              else 'preserved_quality_resource_saving')
+    metric = policy['metric']
+    for pair in pairs:
+        if not pair['baseline_accepted']:
+            reasons.append(f"{pair['case_id']}: baseline not accepted for tie")
+        if any(pair[k + '_delta'] > 0 for k in RESOURCES):
+            reasons.append(f"{pair['case_id']}: resource regression on tie")
+        before = pair['baseline_resource']
+        saved = -pair[metric + '_delta']
+        if before <= 0 or saved <= 0 or saved / before < policy['minimum_saving']:
+            reasons.append(f"{pair['case_id']}: prespecified resource saving not met")
+
+
 def validate_observation(item: Any) -> None:
     """Reject malformed opt-in evidence; null measurements remain unknown."""
     if not isinstance(item, dict):
@@ -80,6 +133,14 @@ def validate_observation(item: Any) -> None:
     value = item.get('duration_s')
     if value is not None and (not _number(value) or value < 0):
         raise ValueError('workflow_evaluation.duration_s must be null or finite nonnegative number')
+    if 'dimension_scores' in item:
+        scores = item['dimension_scores']
+        if (not isinstance(scores, dict) or not scores or not scores.keys() <= DIMENSIONS
+                or not all(_number(v) and 0 <= v <= 1 for v in scores.values())):
+            raise ValueError('invalid dimension_scores')
+    cost = item.get('cost_usd')
+    if cost is not None and (not _number(cost) or cost < 0):
+        raise ValueError('invalid cost_usd')
     refs = item.get('evidence')
     if not isinstance(refs, list) or not refs or not all(_text(ref) for ref in refs):
         raise ValueError('workflow_evaluation requires evidence references')
@@ -105,6 +166,7 @@ def compare(contract: dict, runs: list[Any], experiment: str) -> dict:
         context = contract['context']
         if not isinstance(context, dict) or any(not _text(context.get(k)) for k in CONTEXT_KEYS):
             raise ValueError('contract context is incomplete')
+        policy = _policy(contract)
         gain = contract['minimum_quality_gain']
         if not _number(gain) or not 0 < gain <= 1:
             raise ValueError('minimum_quality_gain must be finite, positive and <= 1')
@@ -223,6 +285,18 @@ def compare(contract: dict, runs: list[Any], experiment: str) -> dict:
         for key in ('quality', 'user_interventions', 'duration_s', 'tokens'):
             b, c = baseline.get(key), candidate.get(key)
             pair[key + '_delta'] = c - b if b is not None and c is not None else None
+        if policy is not None:
+            bs, cs = baseline.get('dimension_scores', {}), candidate.get('dimension_scores', {})
+            if bs.keys() != policy['floors'].keys() or cs.keys() != bs.keys():
+                reasons.append(f'{cid}: missing or mismatched dimensions')
+                continue
+            if any(r.get(k) is None for k in RESOURCES for r in (baseline, candidate)):
+                reasons.append(f'{cid}: missing measured resources')
+                continue
+            pair.update(dimensions={k: [bs[k], cs[k]] for k in bs},
+                        baseline_accepted=baseline['accepted'],
+                        baseline_resource=baseline[policy['metric']],
+                        cost_usd_delta=candidate['cost_usd'] - baseline['cost_usd'])
         pair['candidate_accepted'] = candidate['accepted']
         pair['candidate_completed'] = candidate['completed']
         result['pairs'].append(pair)
@@ -240,7 +314,11 @@ def compare(contract: dict, runs: list[Any], experiment: str) -> dict:
             reasons.append(f"{p['case_id']}: quality regression")
         if p['user_interventions_delta'] > 0:
             reasons.append(f"{p['case_id']}: increased user effort")
-    if mean_gain <= 0 or (mean_gain < gain and not math.isclose(mean_gain, gain, rel_tol=1e-12, abs_tol=0)):
+    if policy is not None:
+        result.update(quality_policy=policy, minimum_quality_gain=gain, review_basis='quality_gain')
+        _assess_policy(policy, pairs, result)
+    if result.get('review_basis', 'quality_gain') == 'quality_gain' and (
+            mean_gain <= 0 or (mean_gain < gain and not math.isclose(mean_gain, gain, rel_tol=1e-12, abs_tol=0))):
         reasons.append('prespecified_quality_gain_not_met')
     result['status'] = 'not_improved' if reasons else 'review_candidate'
     result['eligible_for_review'] = not reasons

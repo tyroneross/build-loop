@@ -243,6 +243,49 @@ _DESCRIPTION = (
 )
 
 
+def advise_work(inputs: dict[str, Any]) -> dict[str, Any]:
+    """Advise on one marginal worker. Never launch or waive review."""
+    flags = {'uncertain', 'high_risk', 'dependent_steps', 'independent_work',
+             'independent_review', 'specialist_needed', 'reusable_session'}
+    estimates = {'saved_seconds', 'overhead_seconds', 'setup_tokens', 'remaining_tokens'}
+    if not isinstance(inputs, dict) or set(inputs) - flags - estimates:
+        raise ValueError('expected known work signals only')
+    for key in flags:
+        if type(inputs.get(key)) is not bool:
+            raise ValueError(f'{key} must be an explicit boolean')
+    for key in estimates:
+        value = inputs.get(key)
+        if value is not None and (type(value) is not int or value < 0):
+            raise ValueError(f'{key} must be a nonnegative integer or null')
+
+    if inputs['high_risk'] or inputs['uncertain']:
+        structure = 'adaptive'
+    elif inputs['dependent_steps']:
+        structure = 'fixed-chain'
+    else:
+        structure = 'direct'
+    review = inputs['independent_review'] or structure != 'direct'
+    advice = dict(structure=structure, independent_review_required=review,
+                  implementation='pending' if inputs['specialist_needed'] else 'lead', signals=inputs)
+    if not inputs['specialist_needed'] and not inputs['independent_work']:
+        return dict(advice, reason='no independent implementation work')
+    if inputs.get('setup_tokens') is None or inputs.get('remaining_tokens') is None:
+        return dict(advice, reason='check available context budget before launch')
+    if inputs['setup_tokens'] >= inputs['remaining_tokens']:
+        return dict(advice, reason='reduce brief or obtain budget before launch')
+    if inputs['specialist_needed']:
+        advice['independent_review_required'] = True
+        return dict(advice, implementation='reuse' if inputs['reusable_session'] else 'specialist',
+                    reason='required expertise')
+    if inputs.get('saved_seconds') is None or inputs.get('overhead_seconds') is None:
+        return dict(advice, reason='benefit unknown')
+    if inputs['saved_seconds'] <= inputs['overhead_seconds']:
+        return dict(advice, reason='coordination absorbs expected saving')
+    advice['independent_review_required'] = True
+    return dict(advice, implementation='reuse' if inputs['reusable_session'] else 'parallel',
+                reason='positive critical path saving')
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description=_DESCRIPTION,
@@ -273,7 +316,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run inline self-tests and exit. Demonstrates each of the 4 reason values.",
     )
+    p.add_argument("--work-signals", type=Path, help="Standalone workflow and delegation advice from a JSON file")
     args = p.parse_args(argv)
+    if args.work_signals:
+        if args.plan or args.plan_flag or args.self_test:
+            p.error("--work-signals is separate from plan tier selection")
+        try:
+            print(json.dumps(advise_work(json.loads(args.work_signals.read_text())), indent=2))
+        except (ValueError, OSError) as exc:
+            p.error(str(exc))
+        return 0
 
     if args.self_test:
         return _self_test()

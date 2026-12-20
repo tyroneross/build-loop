@@ -4,48 +4,14 @@
 
 _Linked from `agents/build-orchestrator.md` §Phase 3 Execute._
 
-C3's `attestation_lint.py` and C4's `synthesis-critic` cover most synthesis-class drift. **Architectural-class decisions** (where a phase lives, defensive contract shape, error-propagation policy, persistence boundary, hard-fail/retry counters, etc.) fall outside both — the lint has nothing to grep for, and the critic only fires on UI files. This protocol catches those via mode-aware routing: implementers return `status: "blocked"` with `novel_decisions[]` populated, and the orchestrator either auto-picks (long-mode) or surfaces the trade-off table (normal-mode) — escalating to the operator only when the implementer signals low confidence.
+For architectural decisions outside the approved plan, the worker returns the affected scope in `novel_decisions[]`. The lead handles that scope using [pending feedback](keep-going-policy.md#pending-feedback) in every mode.
 
-This branch fires at envelope-receive time, **before** the commit step (`references/single-writer-commit-protocol.md`). If `status: "blocked"`, you do NOT enter the commit step at all on this iteration — there's nothing to commit yet.
+## Mode-aware routing
 
-**Trigger**: implementer envelope arrives with `status: "blocked"` AND `novel_decisions[]` non-empty (or any envelope with `novel_decisions[]` non-empty, when the do/branch/surface policy is active).
-
-## Mode resolution
-
-Before processing the decision, the orchestrator resolves the current run's mode from `state.execution.budget`:
-
-| Mode | Trigger | Effect |
-|---|---|---|
-| **long** | `--long` flag, `--budget >= 4h`, or `overnight` keyword in goal | Auto-pick `recommended_default`; log to `autonomousDefaults[]`; continue |
-| **normal** | Default (2h budget, no long-mode trigger) | Surface trade-off table to operator; wait |
-| **forced-escalate** | `novel_decisions[i].confidence == "low"` | Surface trade-off table even in long-mode |
-
-The mode resolution is deterministic; the implementer's `confidence` field is the only thing that can override long-mode → normal-mode behavior.
-
-## Procedure (per blocked envelope)
-
-1. **Validate the envelope schema.** Every `novel_decisions[i]` MUST have `decision_id`, `options` (non-empty), `recommended_default` (matching one of `options[].id`), `confidence` (`high|med|low`), and per-option `user_impact`/`performance`/`speed`/`cost` (non-empty, not `"n/a"`). Schema violations route to Iterate with the implementer asked to fill in the trade-off fields; do NOT enter the resolution loop with a malformed envelope.
-
-2. **Classify via `scripts/classify_action.py`** with the envelope passed in. The classifier returns `DECISION` plus a `decision_state` of `pickable`, `low_confidence`, or `malformed`. Branch on state:
-   - `pickable` → proceed to step 3 (mode-aware routing)
-   - `low_confidence` → force-escalate (step 4) regardless of mode
-   - `malformed` → route to Iterate (step 1 caught most cases; this is the belt-and-braces)
-
-3. **Mode-aware routing for `pickable` decisions.**
-
-   **Long-mode (`state.execution.budget.mode in {long, custom, overnight}`):**
-   - For each `novel_decisions[i]`, take `recommended_default` as `chosen`.
-   - Append to `state.json.runs[].autonomousDefaults[]` via `scripts/log_decision.py --kind autonomous_default`.
-   - Emit terminal log: `[auto-pick] decision=<id> chose=<chosen> confidence=<level> rationale="<one-line>"`.
-   - Re-dispatch the implementer with `resolved_decisions:` containing each pick (same shape as the legacy path).
-   - **Do not** dispatch a Thinking-tier resolver. The implementer already articulated the trade-offs; auto-pick honors that.
-
-   **Normal-mode:**
-   - Surface the trade-off table to the operator via `AskUserQuestion` with one row per option showing `user_impact`, `performance`, `speed`, `cost`.
-   - The operator's pick is logged to `autonomousDefaults[].escalated: true` so the audit trail captures human-in-the-loop decisions identically.
-   - Re-dispatch with the operator's pick as the resolution.
-
-4. **Force-escalate for `low_confidence`.** Even in long-mode, surface the trade-off table to the operator. The implementer is signaling "I cannot pick well" — that's a real ask, not a procedural pause. Logged with `escalated: true` and `reason: "low_confidence"`.
+1. Validate each decision, its alternatives, consequence, authority and undo path.
+2. Classify each intended effect separately. Preserve all stricter gates. A held release need not block a reversible development preview.
+3. For `needs_confirmation` or `low_confidence`, flag the unresolved choice and hold the consequence. A separate `isolated_preview` remains possible within scope. For `malformed`, repair the envelope before acting. For `pickable`, proceed only within verified development scope. Record provisional work with the reason, review choice and undo step. Keep unrelated tasks moving. Return only authorized work to implementers.
+4. Escalate material uncertainty to the owner. No timed default may authorize external effects. Record an actual owner response separately from a provisional choice.
 
 5. **Hard-fail counter (N=3) — preserved for backwards compatibility.** If the same `decision_id` returns as `novel_decisions[]` three times in a row (auto-pick or operator-pick didn't resolve it), surface as `❓ Unfixed` in Review-G with the unresolved decisions logged to `state.json.novelDecisionUnresolved[]`. The counter is per-chunk per-decision; reaching it indicates either the implementer's recommended_default is genuinely wrong or the plan needs revision.
 

@@ -2,6 +2,8 @@
 
 # Phase 6: Learn (full protocol)
 
+Use [matched quality evidence](../../../docs/plans/2026-11-16-quality-first-workflows.md) for new experiments. Preserve failures and cost. A single failure can reject a universal claim. A small successful pilot cannot establish population reliability. Review candidates require independent judgment.
+
 > Loaded from `skills/build-loop/SKILL.md` summary. Contains the full Learn phase: pattern detection, experimental skill drafting, and sample review sweep.
 
 ## Phase 6: Learn — Cross-Build Pattern Detection (mandatory; always runs and always reports)
