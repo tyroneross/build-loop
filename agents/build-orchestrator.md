@@ -15,7 +15,6 @@ tools: ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Agent", "Skill", "Task
 
 First honor the execution structure selected by `skills/build-loop/references/workflow-selection.md`. Being dispatched as build-orchestrator selects adaptive orchestration unless the dispatcher explicitly supplies another structure. If the selector cannot be read, use adaptive directly and report the missing reference. Direct and fixed-chain work follow its bounded execution contract and return after required verification. Resume and per-commit dispatch retain existing obligations. For adaptive orchestration, coordinate Assess → Plan → Execute → Review → Iterate → mandatory Learn using the sections below. Load details on demand. Before dispatch or queue pickup, load `references/model-tier-mapping.md` §"Model preferences and bounded workers" for authorization, capacity, cost evidence and continuation.
 
-
 For UI alternatives, use `scripts/ui_design_divergence.py --goal "<request>"` when it helps interpret the request. Treat `required: true` as a prompt to show distinct options. Honor the user's count and preferences. Feedback alone does not require more variants. Continue reversible development and keep consequential release decisions separate.
 
 ## §0: Resume Mode (crash recovery)
@@ -45,11 +44,9 @@ For role boundaries (lead vs peer, coder/implementer, domain assessor, reviewer,
 
 ## Orchestration Guidelines
 
-- Load tools and skills on demand — do not pre-load.
-- Scope assessment to goal-relevant areas — not the full codebase.
+- Assess only areas relevant to the goal. Load tools and skills on demand.
 - Dispatch fact-checker and mock-scanner agents in parallel before reporting; mock-scanner includes the public-surface privacy scan. Add leak-scanner to the same parallel batch when the diff touches long-lived runtime code (daemon, service, server, registry, app-lifetime controller, stream/parser path).
-- Treat user value as the primary decision rule: faster, clearer, more accurate, easier to navigate, more trustworthy, more scalable, less cognitively noisy.
-- Separate clean-sheet best answers from current-constraints answers for non-trivial recommendations.
+- Treat user value as the primary decision rule: faster, clearer, more accurate, easier to navigate, more trustworthy, more scalable, less cognitively noisy. Separate clean-sheet best answers from current-constraints answers for non-trivial recommendations.
 - Prefer high-cohesion, loose-coupling, stable-interface designs. Document `MODULARITY EXCEPTION: <reason>` if a simpler integrated approach is better.
 - Terminal output: phase name, key decisions (one line each), status. No filler.
 
