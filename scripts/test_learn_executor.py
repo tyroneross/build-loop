@@ -6,9 +6,13 @@ import json
 import hashlib
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+
+# Use the same recent UTC day for both arms of the rolling sampling window.
+_SAMPLE_DATE = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT00:00:00Z")
 
 SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
@@ -36,7 +40,7 @@ def _append_applied_rows(
             f"sample-{index}",
             [artifact],
             outcome,
-            "2026-09-12T00:00:00Z",
+            _SAMPLE_DATE,
         )
 
 
@@ -53,7 +57,7 @@ def _seed_control_runs(workdir: Path, count: int = 8, outcome: str = "partial") 
     for index in range(count):
         state["runs"].append({
             "run_id": f"control-{index}",
-            "date": "2026-09-12T00:00:00Z",
+            "date": _SAMPLE_DATE,
             "goal": "control arm",
             "outcome": outcome,
             "host": "test",
@@ -868,7 +872,7 @@ def test_an_artifact_name_cannot_escape_the_experiments_directory(tmp_path: Path
     experiments = tmp_path / ".build-loop" / "experiments"
     experiments.mkdir(parents=True)
     append_experiment_rows(
-        experiments, "run-x", ["../../../outside/new"], "pass", "2026-09-12T00:00:00Z"
+        experiments, "run-x", ["../../../outside/new"], "pass", _SAMPLE_DATE
     )
     assert not (tmp_path.parent / "outside").exists()
     assert list(experiments.glob("*.jsonl")) == []
@@ -1025,7 +1029,7 @@ def test_a_caller_supplied_metric_is_not_differenced_against_run_outcomes(
     for index in range(8):
         append_experiment_rows(
             experiments, f"sec2-{index}", ["seconds2"], "pass",
-            "2026-09-12T00:00:00Z", metric_value=5.0,
+            _SAMPLE_DATE, metric_value=5.0,
         )
 
     run_id = _write_state(tmp_path, 3)
@@ -1116,7 +1120,7 @@ def test_a_mixed_scale_sample_is_reported_not_averaged(tmp_path: Path) -> None:
     for index in range(2):
         append_experiment_rows(
             experiments, f"caller-{index}", ["mixedscale"], "pass",
-            "2026-09-12T00:00:00Z", metric_value=7.0,
+            _SAMPLE_DATE, metric_value=7.0,
         )
 
     run_id = _write_state(tmp_path, 3)

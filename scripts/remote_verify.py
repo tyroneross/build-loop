@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import shlex
 import subprocess
@@ -124,10 +125,16 @@ def main(argv: list[str] | None = None) -> int:
         run = subprocess.run([*SSH, "-tt", host, remote_script(directory, command, args.keep)],
                              stdin=subprocess.DEVNULL, timeout=args.timeout)
     except subprocess.TimeoutExpired:
-        # Test binaries run from inside the scratch directory, so its path finds them.
+        # Keep the path out of the cleanup shell's argv. Linux pkill -f can
+        # otherwise kill that shell before it removes the scratch directory.
+        pattern = shlex.quote("^" + re.escape(directory) + "/")
+        cleanup = f"pkill -9 -f {pattern} || test $? -eq 1 || exit 1\n"
+        if not args.keep:
+            cleanup += f"rm -rf {d}\n"
         try:
-            subprocess.run([*SSH, host, f"pkill -9 -f {d}; rm -rf {d}"], capture_output=True, timeout=30)
-        except subprocess.TimeoutExpired:
+            subprocess.run([*SSH, host, "sh -s"], input=cleanup, text=True,
+                           capture_output=True, timeout=30, check=True)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
             result["cleanup"] = f"not confirmed; remove {directory} on the host"
         result.update(ran=True, returncode=TIMED_OUT, seconds=round(time.monotonic() - started, 1))
         return finish(f"timed out after {args.timeout:g} s; a hang is not a pass")

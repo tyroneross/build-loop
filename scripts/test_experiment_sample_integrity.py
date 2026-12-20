@@ -22,7 +22,11 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+# Use the same recent UTC day for both arms of the rolling sampling window.
+_SAMPLE_DATE = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT00:00:00Z")
 
 SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
@@ -92,7 +96,7 @@ def _created_row(artifact: str) -> dict:
 def _applied_row(run_id: str) -> dict:
     return {
         "event": "applied",
-        "date": "2026-09-05T00:00:00Z",
+        "date": _SAMPLE_DATE,
         "run_id": run_id,
         "triggered": True,
         "metric_value": 1.0,
@@ -135,7 +139,7 @@ def _seed_state_and_controls(workdir: Path, background_count: int = 3, control_c
     for index in range(control_count):
         runs.append({
             "run_id": f"control-{index}",
-            "date": "2026-09-05T00:00:00Z",
+            "date": _SAMPLE_DATE,
             "goal": "control arm",
             "outcome": "partial",
             "host": "test",

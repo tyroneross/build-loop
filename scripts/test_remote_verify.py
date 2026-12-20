@@ -82,6 +82,16 @@ def test_a_hung_remote_command_times_out_and_is_cleaned_up(tmp_path):
     repo = _repo(tmp_path)
     env = _fake_ssh(tmp_path, 'for a; do last=$a; done\nexec sh -c "$last"\n')
     cp, out = _run(repo, env, "--host", "h", "--timeout", "1", "--", "sleep", "4")
+    assert "cleanup" not in out
     assert cp.returncode == rv.TIMED_OUT and out["ran"] is True
     assert "timed out" in out["reason"] and out["seconds"] < 10
     assert not list(Path("/tmp").glob(f"bl-remote-repo-{out['rev'][:12]}-*"))
+
+
+def test_timeout_reports_unconfirmed_cleanup_when_ssh_fails(tmp_path):
+    repo = _repo(tmp_path)
+    env = _fake_ssh(tmp_path, 'for a; do last=$a; done\n'
+                    'case "$last" in "sh -s") exit 255;; *tar*) cat >/dev/null;; *) exec sleep 4;; esac\n')
+    cp, out = _run(repo, env, "--host", "h", "--timeout", "1", "--", "sleep", "4")
+    assert cp.returncode == rv.TIMED_OUT
+    assert "not confirmed" in out["cleanup"]
