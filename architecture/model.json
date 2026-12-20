@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "845b4b2a5ad4ad074c2805caa1b054b2ae745e8e0a3ce18b7e71ee7bc960cdf5"
+    "content_sha256": "a96ca8d65530d22ed863f7ccfc49993494d1452cacade18c8e4fe466498f0f0e"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1275,6 +1275,7 @@
       "scripts/capture_arch_violation.py": "Capture architecture violations into the known_violations registry.",
       "scripts/charter.py": "Project charter — canonical-in-memory, repo-mirror, hash-drift sync (WP-F/F3).",
       "scripts/check_cache_sync.py": "Check source repo ↔ plugin cache sync for plugin work.",
+      "scripts/check_north_star.py": "Verify the approved statement, mirrors and append-only revision record.\"\"\"",
       "scripts/check_portability.py": "Pre-commit guard — fails a commit that ships a maintainer-machine path.",
       "scripts/check_private_slugs.py": "Pre-commit guard — fails a commit that stages a private app slug.",
       "scripts/check_runtime_memory_tracking.py": "Fail when runtime memory/state directories are tracked.",

@@ -2,7 +2,9 @@
 
 ## North Star
 
-Build exceptional software that fulfills the user's intent. Spend more when the expected benefit warrants it within the authorized budget. When quality is equal, require a measurable improvement in resources or delivery. Preserve independent checks on intent, correctness, user experience, edge cases and recovery, integration, security, performance at scale and maintainability.
+**Build exceptional software that fulfills the user’s intent, with the speed, efficiency and engineering judgment of an outstanding development team.**
+
+The [canonical North Star](../../NORTH_STAR.md) defines the five principles and eight dimensions of quality. Follow the [preferred process](../PREFERRED-PROCESS.md) for dogfooding and reporting.
 
 ## Roadmap updated December 19, 2026
 

@@ -1,10 +1,31 @@
 # Build Loop North Star
 
-**Build exceptional software that fulfills the user's intent. Spend more when it materially improves the result. At equal quality, reduce time, cost or user effort.**
+**Build exceptional software that fulfills the user’s intent, with the speed, efficiency and engineering judgment of an outstanding development team.**
 
-## What counts as quality
+## Supporting principles
 
-The software must work for its intended users, feel natural to use, handle failures and edge cases, integrate cleanly, protect data, scale to expected demand and stay maintainable. A gain elsewhere cannot offset a critical failure.
+- **Quality by design.** Define excellence before implementation.
+- **Intelligent execution.** Apply the right expertise and effort to each assignment.
+- **Parallel by default.** Coordinate independent work to accelerate delivery.
+- **Continuous verification.** Discover problems early and prove the integrated result.
+- **Continuous improvement.** Learn which decisions produce better outcomes.
+
+## Quality standard
+
+**Produce software that accomplishes the user’s intent, delivers an exceptional experience and meets the standards of expert engineers and architects.**
+
+### Eight dimensions of quality
+
+1. **Intent.** Accomplish the outcome the user actually asked for.
+2. **Correctness.** Make the expected behavior work and check it against independent evidence.
+3. **Experience.** Make the full user journey intuitive, accessible and smooth.
+4. **Resilience.** Handle edge cases, failures, cancellation and recovery.
+5. **Integration.** Prove that the parts work together and preserve existing contracts.
+6. **Security.** Protect user data, permissions and trust boundaries.
+7. **Performance and scalability.** Respond smoothly and use resources efficiently under expected load.
+8. **Engineering quality.** Keep the design modular, discoverable, maintainable and adaptable.
+
+A critical regression cannot be averaged away. Spend more when it improves quality within the user's constraints. At equal quality, improve time, cost, compute or user effort.
 
 ## How we get there
 
@@ -15,3 +36,5 @@ The software must work for its intended users, feel natural to use, handle failu
 5. **Leave a clean workspace.** Share compatible services. Close owned resources after use. Preserve valuable evidence and recoverable work before retiring temporary outputs.
 
 See [current capabilities](docs/PRODUCT-STATUS.md), the [roadmap](ROADMAP.md) and [agent instructions](skills/build-loop/references/workflow-selection.md).
+
+[Preferred process](docs/PREFERRED-PROCESS.md) · [Version history](docs/NORTH-STAR-HISTORY.md) · [Roadmap](ROADMAP.md)

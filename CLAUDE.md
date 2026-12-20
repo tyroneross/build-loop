@@ -1,5 +1,7 @@
 # Build Loop Plugin
 
+Read [the canonical North Star](NORTH_STAR.md) and [preferred process](docs/PREFERRED-PROCESS.md). The owner-approved wording takes precedence over older project summaries. Record even incremental changes in [the version history](docs/NORTH-STAR-HISTORY.md) with explicit owner approval.
+
 Before building any new capability, run `python3 scripts/reuse_plan.py "<goal>" --repo <target>` from the plugin root. Read candidate implementations and consumers, including adjacent packages, before deciding. Follow the Reuse assessment contract in `skills/build-loop/references/phase-2-plan.md` even for direct work. Run the plan verifier with `--require-reuse` for new code. Keep the shared runtime independent of optional modules and test removal.
 
 Use [pending feedback](references/keep-going-policy.md#pending-feedback) to isolate previews, preserve approval boundaries and record decisions for later review.

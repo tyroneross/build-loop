@@ -2,11 +2,11 @@
 <!-- canary-end -->
 # Build Loop
 
-**Build exceptional software that fulfills the user's intent. Use the resources that earn their cost in better results.**
+**Build exceptional software that fulfills the user’s intent, with the speed, efficiency and engineering judgment of an outstanding development team.**
 
 Choose the simplest workflow that covers the risk. Show one representative result early, keep reversible work moving and test the affected workflows together. At equal quality, improve delivery time, cost or effort.
 
-[North Star](NORTH_STAR.md) · [Current capabilities](docs/PRODUCT-STATUS.md) · [Roadmap](ROADMAP.md) · [How agents choose a workflow](skills/build-loop/references/workflow-selection.md)
+[North Star](NORTH_STAR.md) · [Change history](docs/NORTH-STAR-HISTORY.md) · [Preferred process](docs/PREFERRED-PROCESS.md) · [Current capabilities](docs/PRODUCT-STATUS.md) · [Roadmap](ROADMAP.md) · [How agents choose a workflow](skills/build-loop/references/workflow-selection.md)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/%40tyroneross%2Fbuild-loop)](https://www.npmjs.com/package/@tyroneross/build-loop)

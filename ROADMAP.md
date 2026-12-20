@@ -1,5 +1,7 @@
 # Build Loop roadmap
 
+**Build exceptional software that fulfills the user’s intent, with the speed, efficiency and engineering judgment of an outstanding development team.**
+
 [North Star](NORTH_STAR.md) · [Current capabilities](docs/PRODUCT-STATUS.md) · [Evaluation design](docs/plans/2026-11-16-quality-first-workflows.md)
 
 ## 1. Adapt execution to the task

@@ -1,5 +1,7 @@
 # Build Loop
 
+Read [the canonical North Star](NORTH_STAR.md) and [preferred process](docs/PREFERRED-PROCESS.md). The owner-approved wording takes precedence over older project summaries. Record even incremental changes in [the version history](docs/NORTH-STAR-HISTORY.md) with explicit owner approval.
+
 Before building any new capability, run `python3 scripts/reuse_plan.py "<goal>" --repo <target>` from the plugin root. Read candidate implementations and consumers, including adjacent packages, before deciding. Follow the Reuse assessment contract in `skills/build-loop/references/phase-2-plan.md` even for direct work. Run the plan verifier with `--require-reuse` for new code. Keep the shared runtime independent of optional modules and test removal.
 
 Select the smallest sufficient workflow using [workflow selection](skills/build-loop/references/workflow-selection.md): direct work for bounded operations, fixed chains for known dependent steps, and adaptive orchestration when uncertainty or risk requires it. File count alone does not select the full loop. This rule applies to Build Loop itself and consuming repositories. Required acceptance checks, independent review, isolation, and authority gates apply on every path. Judge workflow improvements by demonstrated user value against the same model using native tools; completion, extra checks, or lower cost alone do not prove better results.
