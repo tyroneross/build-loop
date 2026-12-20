@@ -1,0 +1,13 @@
+# Build Loop product decisions
+
+The [North Star](../NORTH_STAR.md) governs product direction. Record every owner-approved wording change in [North Star history](NORTH-STAR-HISTORY.md). The [preferred process](PREFERRED-PROCESS.md) describes how to build and test each increment.
+
+## December 19, 2026 · Integration decisions
+
+All four Codex sessions passed the save-state checks. Guided runs took 42.8 versus 32.4 seconds on MacBook Pro and 72.1 versus 53.6 seconds on Studio. Both guided runs consumed more uncached input and output tokens. See the [integration record](plans/2026-12-19-local-main.md) for scope and limitations.
+
+- **Favor direct execution for bounded fixes.** The guided path added cost at equal observed acceptance on one fixture. Model parity and broader quality remain unverified. Repeat on a shared dependency with identical acceptance criteria and record rework, elapsed time and tokens before expanding the default.
+- **Protect quality first.** A missed requirement, security flaw or broken integration disqualifies a faster route. Start with one representative result and the first real consumer. Widen the sample when risk or evidence warrants it.
+- **Keep reversible work moving.** Record the pending question, rationale and rollback path. Continue independent tasks or build a local preview. Require approval before irreversible changes. An unanswered preview grants no permission to publish.
+
+Track follow-up work in the [roadmap](../ROADMAP.md). Append a dated decision with its evidence when a default changes.

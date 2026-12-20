@@ -2,6 +2,8 @@
 
 **Build Loop recommends how to work and checks selected outcomes. The host controls launches, approvals and integration.**
 
+**December 19, 2026.** All four Codex sessions passed the save-state checks. Guided runs took 42.8 versus 32.4 seconds on MacBook Pro and 72.1 versus 53.6 seconds on Studio. Both guided runs consumed more uncached input and output tokens. See [integration evidence](plans/2026-12-19-local-main.md) and [what to test next](DECISIONS.md).
+
 | Area | Available today | Remaining gap |
 |---|---|---|
 | Execution | [Routing](../scripts/route_decision.py) advises on workflow and worker cost. | Estimate marginal benefit from observed outcomes across tasks. |

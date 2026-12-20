@@ -1,5 +1,7 @@
 # Backlog
 
+See the [roadmap](ROADMAP.md) for priorities and the [workflow decision](docs/DECISIONS.md) for the next comparison on a shared dependency.
+
 The backlog of record for this repo lives in `.build-loop/backlog/`.
 See the generated index: [.build-loop/backlog/INDEX.md](.build-loop/backlog/INDEX.md).
 

@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Tyrone Ross, Jr <46267523+tyroneross@users.noreply.github.com>
 # SPDX-License-Identifier: Apache-2.0
-"""Verify the approved statement, mirrors and append-only revision record."""
+# capability:
+#   purpose: Validate the approved North Star, mirrors and revision history.
+#   application: validation
+#   status: active
+"""Validate the approved statement, mirrors and append-only revision record."""
 import hashlib
 import re
 import subprocess

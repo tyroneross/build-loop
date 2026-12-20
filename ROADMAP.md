@@ -1,6 +1,6 @@
 # Build Loop roadmap
 
-[Local main integration plan](docs/plans/2026-12-19-local-main.md) · [Preferred process](docs/PREFERRED-PROCESS.md) · [North Star history](docs/NORTH-STAR-HISTORY.md)
+[Product decisions](docs/DECISIONS.md) · [Integration evidence and open work](docs/plans/2026-12-19-local-main.md) · [Preferred process](docs/PREFERRED-PROCESS.md) · [North Star history](docs/NORTH-STAR-HISTORY.md)
 
 **Build exceptional software that fulfills the user’s intent, with the speed, efficiency and engineering judgment of an outstanding development team.**
 
