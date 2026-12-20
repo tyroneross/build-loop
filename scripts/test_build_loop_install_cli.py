@@ -57,6 +57,12 @@ class BuildLoopInstallCliTests(unittest.TestCase):
                 self.assertFalse((tools / "home").exists())
 
     def test_codex_dry_run_json_succeeds_without_memory_write(self) -> None:
+        # A first installation: the machine's own Codex marketplace registration
+        # must not decide this smoke test.
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        env = {k: v for k, v in os.environ.items() if k != "CODEX_HOME"}
+        env["HOME"] = home.name
         result = subprocess.run(
             [
                 "node",
@@ -69,11 +75,12 @@ class BuildLoopInstallCliTests(unittest.TestCase):
                 "--json",
             ],
             cwd=REPO_ROOT,
+            env=env,
             capture_output=True,
             text=True,
             timeout=60,
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         payload = json.loads(result.stdout)
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["host"], "codex")
