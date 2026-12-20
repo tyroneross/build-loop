@@ -1032,7 +1032,9 @@ done
 if [ "$_ALL_EMPTY" = "1" ] && [ -z "$_WT_SYSMSG" ] && [ -z "$_PUSH_SYSMSG" ]; then
     printf '{}\n'
 else
-BL_WT_SYSMSG="$_WT_SYSMSG" BL_PUSH_SYSMSG="$_PUSH_SYSMSG" python3 - "${ENVELOPES[@]}" <<'PY'
+# fd 3 carries the raw event so the merge can detect the host lazily (events can
+# be 300KB+; argv/env would hit E2BIG).
+BL_WT_SYSMSG="$_WT_SYSMSG" BL_PUSH_SYSMSG="$_PUSH_SYSMSG" python3 - "${ENVELOPES[@]}" 3<<<"$INPUT" <<'PY'
 import os, sys, json
 
 PRECEDENCE = {"deny": 3, "ask": 2, "allow": 1}
@@ -1052,8 +1054,28 @@ for raw in sys.argv[1:]:
         best_rank = rank
         best = d
 
-# allow is emitted as {} (Codex rejects allow without updatedInput)
-if best and best["hookSpecificOutput"].get("permissionDecision") == "allow":
+# Codex does not support permissionDecision "ask": it reports a hook error and
+# then RUNS the command. Fail closed there: ask becomes deny. Host detection is
+# the event's top-level string `turn_id` only (never env vars or Rally ids; a
+# Claude child can inherit CODEX_*). Read lazily; any failure = Claude (keep ask).
+if best and best["hookSpecificOutput"].get("permissionDecision") == "ask":
+    try:
+        with os.fdopen(3, "r") as _f:
+            _is_codex = isinstance(json.load(_f).get("turn_id"), str)
+    except Exception:
+        _is_codex = False
+    if _is_codex:
+        _hso = best["hookSpecificOutput"]
+        _hso["permissionDecision"] = "deny"
+        _hso["permissionDecisionReason"] = (
+            "Approval required before retrying this command. "
+            + _hso.get("permissionDecisionReason", "")
+        )
+
+# allow is emitted as {} (Codex rejects allow without updatedInput). An allow
+# carrying updatedInput is a command rewrite, valid in both hosts: keep it.
+if (best and best["hookSpecificOutput"].get("permissionDecision") == "allow"
+        and "updatedInput" not in best["hookSpecificOutput"]):
     best = None
 # Carry the worktree guard's warning (fail-open path) so it stays visible.
 warns = []

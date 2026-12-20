@@ -86,6 +86,8 @@ def run_dispatch(
     minimal_env: bool = False,
     plugin_root: Path | None = None,
     event_cwd: Path | None = None,
+    turn_id: str | None = None,
+    event_fields: dict | None = None,
 ) -> subprocess.CompletedProcess:
     """Drive the dispatcher exactly as Claude Code would: PreToolUse event JSON
     on stdin, process cwd == the repo (the commit auditor reads the repo via
@@ -96,9 +98,11 @@ def run_dispatch(
     command acts on. Both the process cwd and the event cwd move together, since
     that is how the real harness behaves."""
     session_cwd = event_cwd or repo
-    event = json.dumps(
-        {"tool_input": {"command": command}, "cwd": str(session_cwd)}
-    )
+    payload = {"tool_input": {"command": command}, "cwd": str(session_cwd)}
+    if turn_id is not None:
+        payload["turn_id"] = turn_id
+    payload.update(event_fields or {})
+    event = json.dumps(payload)
     if minimal_env:
         env = {"PATH": path_env or "/usr/bin:/bin"}
     else:
@@ -120,6 +124,98 @@ def run_dispatch(
         env=env,
         check=False,
     )
+
+
+class CodexEnvelopeTests(unittest.TestCase):
+    """Codex does not support permissionDecision "ask" (it reports a hook error
+    and runs the command), so the merged ask must become deny there. Host is
+    detected only by a string top-level turn_id in the event."""
+
+    ASK_CMD = "npm publish"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = make_buildloop_repo(Path(self._tmp.name))
+
+    def _hso(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["hookSpecificOutput"]
+
+    def test_codex_ask_becomes_deny(self):
+        out = self._hso(run_dispatch(self.repo, self.ASK_CMD, turn_id="codex-turn"))
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("Approval required", out["permissionDecisionReason"])
+
+    def test_claude_ask_stays_ask(self):
+        out = self._hso(run_dispatch(self.repo, self.ASK_CMD))
+        self.assertEqual(out["permissionDecision"], "ask")
+
+    def test_non_string_turn_id_is_treated_as_claude(self):
+        for value in (None, 42, {}, []):
+            with self.subTest(value=value):
+                out = self._hso(run_dispatch(
+                    self.repo, self.ASK_CMD, event_fields={"turn_id": value}))
+                self.assertEqual(out["permissionDecision"], "ask")
+
+    def test_large_codex_event_does_not_hit_arg_limit(self):
+        out = self._hso(run_dispatch(
+            self.repo, self.ASK_CMD, turn_id="codex-turn",
+            event_fields={"tool_response": "x" * 300_000}))
+        self.assertEqual(out["permissionDecision"], "deny")
+
+    def _fake_cooldown_plugin(self, envelope: dict) -> Path:
+        """Plugin root whose dependency-cooldown hook prints ``envelope``.
+
+        The autonomy gate runs in-process, so the cooldown hook is the shell
+        gate used to inject an envelope into the merge. Other gate modules load
+        from the plugin root, so every directory on the path to the hook is a
+        REAL directory (never a symlink into the real tree, or the hook write
+        would land in the repo); only leaf entries are symlinked."""
+        plugin = Path(self._tmp.name) / "plugin"
+        subs = ("", "scripts", "scripts/hooks")
+        for sub in subs:
+            (plugin / sub).mkdir(parents=True, exist_ok=True)
+        for sub in subs:
+            for entry in (PLUGIN_ROOT / sub).iterdir():
+                link = plugin / sub / entry.name
+                if (not link.exists() and not link.is_symlink()
+                        and entry.name != "pre_bash_dependency_cooldown.sh"):
+                    link.symlink_to(entry)
+        hook = plugin / "scripts/hooks/pre_bash_dependency_cooldown.sh"
+        self.assertFalse(hook.is_symlink())
+        hook.write_text("#!/bin/sh\ncat <<'JSON'\n" + json.dumps(envelope) + "\nJSON\n")
+        hook.chmod(0o755)
+        return plugin
+
+    def test_codex_deny_is_unchanged(self):
+        expected = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": "cooldown says no"}}
+        plugin = self._fake_cooldown_plugin(expected)
+        result = run_dispatch(self.repo, "npm install left-pad",
+                              turn_id="codex-turn", plugin_root=plugin)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), expected)
+
+    def test_safe_command_is_empty_for_both_hosts(self):
+        for tid in (None, "codex-turn"):
+            with self.subTest(turn_id=tid):
+                result = run_dispatch(self.repo, "pwd", turn_id=tid)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {})
+
+    def test_allow_with_updated_input_is_preserved_for_both_hosts(self):
+        expected = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                    "updatedInput": {"command": "npm install --before=2026-01-01 left-pad"}}}
+        plugin = self._fake_cooldown_plugin(expected)
+        for tid in (None, "codex-turn"):
+            with self.subTest(turn_id=tid):
+                result = run_dispatch(self.repo, "npm install left-pad",
+                                      turn_id=tid, plugin_root=plugin)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), expected)
 
 
 class DispatchRoutingTests(unittest.TestCase):
