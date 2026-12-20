@@ -8,6 +8,8 @@ argument-hint: "[--parallel] [--no-regrets on|off] [goal description]"
 {{#if ARGUMENTS}}
 Goal: `{{ARGUMENTS}}`
 
+Only for an explicit “lightweight review” (solo, local evidence only), check `${CLAUDE_PLUGIN_ROOT}/skills/build-loop/references/lightweight-review.md` first. If missing or ineligible, continue below.
+
 Scope check first: read `${CLAUDE_PLUGIN_ROOT}/skills/build-loop/references/workflow-selection.md`. Preserve intent, resume obligations, and required repository checks; select direct work, a fixed chain, or adaptive orchestration. File count alone does not require the full loop.
 
 If the selector cannot be read, load the canonical skill and use adaptive orchestration without retrying the selector. Report the missing selector; do not improvise a lighter path.

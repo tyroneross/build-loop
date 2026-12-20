@@ -82,8 +82,9 @@ new proposal as a separate subject. Never attach an earlier conclusion to a blin
 
    Use the actual lead provider, especially on a multi-model host. Give neutral
    `facts` and `constraints` only. For blind review, the router withholds raw
-   `evidence`. Remove hints about the preferred answer from the question,
-   facts and constraints. For adversarial and verification reviews, include
+   `evidence`. In a blind brief, keep the neutral question, shared facts and hard
+   constraints. Reserve candidate names, designs, rankings and option-specific
+   measurements for comparison after independent ideation. For adversarial and verification reviews, include
    the proposal or claims in `subject` and versioned sources in `evidence`. Set `explicit`
    on a direct request for an independent read. Set `major` for high-impact,
    hard-to-reverse choices, `contested` for material conflicting evidence and

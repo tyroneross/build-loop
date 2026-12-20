@@ -66,6 +66,8 @@ review”. [Choose when and how to review](skills/build-loop/references/decision
 The host needs an authorized route to each reviewer. A request alone never
 counts as a completed review.
 
+For a solo check, say “Lightweight review, local evidence only. Verify this claim against the attached data.” You can also brainstorm, pressure-test a proposal or look up a past decision. This [opt-in review](skills/build-loop/references/lightweight-review.md) leaves required independent checks in place.
+
 **Find an earlier review.** Ask “What did the agents flag about offline search?”
 or open `.build-loop/reviews/README.md` in the project. The [Agent Review
 index](skills/build-loop/references/decision-review.md#agent-review-history)

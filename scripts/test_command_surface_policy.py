@@ -51,6 +51,24 @@ def _justification_block() -> str:
 
 
 class CommandSurfaceTests(unittest.TestCase):
+    def test_lightweight_review_is_opt_in_and_shared(self):
+        guide = REPO_ROOT / "skills/build-loop/references/lightweight-review.md"
+        for entry, prefix in (("commands/run.md", "${CLAUDE_PLUGIN_ROOT}/"),
+                              ("codex-skills/build-loop/SKILL.md", "../../")):
+            text = (REPO_ROOT / entry).read_text()
+            pointer = prefix + guide.relative_to(REPO_ROOT).as_posix()
+            self.assertLess(text.index(pointer), text.index("workflow-selection.md"))
+            line = next(line for line in text.splitlines() if pointer in line)
+            self.assertIn("explicit “lightweight review” (solo, local evidence only)", line)
+            self.assertIn("If missing or ineligible, continue below", line)
+        body = guide.read_text()
+        for requirement in ("no independent reviewer", ".build-loop/state.json", "unreadable",
+                            "active run", "owed verification", "branches/worktrees",
+                            "workflow-selection.md", "required gate",
+                            "large or contested", "option-specific measurements",
+                            "decision-review.md", ".build-loop/reviews/README.md"):
+            self.assertIn(requirement, body)
+
     def test_hosts_select_task_shape_before_canonical_read(self):
         root = Path(__file__).resolve().parents[1]
         claude = (root / "commands/run.md").read_text(encoding="utf-8")
