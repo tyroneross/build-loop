@@ -35,6 +35,8 @@ On each rejected candidate run one new pair on the same machine from that exact 
 
 ## Decision after the trial
 
+Revisit if fresh paired tasks with complete contracts consistently show more accepted repairs from traces, without new regressions, output violations or disproportionate cost.
+
 **Keep extra context conditional.** A specific trace added no accepted repairs when the full contract was already present. Every functional retry passed all 147 cases on revision two. Blind Fable 5.2 review rejected two expressions for unreachable code, one per arm. Neither arm had a consistent time or cost advantage. These are two pairs on one seeded task, not four independent tasks or evidence about DeepSeek.
 
 | Trial | Standard accepted | Diagnostic accepted | Standard seconds | Diagnostic seconds |
