@@ -77,6 +77,9 @@ class ContextBootstrapTests(EnvIsolationMixin, unittest.TestCase):
 
     def test_phase_one_packet_surfaces_private_decision_history(self) -> None:
         self.write_repo_local()
+        (self.workdir / "NORTH_STAR.md").write_text("Approved direction")
+        (self.workdir / "docs").mkdir(exist_ok=True)
+        (self.workdir / "docs/PREFERRED-PROCESS.md").write_text("Dogfood the installed increment")
         log = self.workdir / ".build-loop/plans/DECISION-LOG.md"
         log.parent.mkdir(parents=True)
         log.write_text(
@@ -100,6 +103,8 @@ class ContextBootstrapTests(EnvIsolationMixin, unittest.TestCase):
         self.assertTrue(any(hit["source"] == "repo-local-decision-log"
                             for hit in history["hits"]))
         self.assertIn("Decision history: checked", packet["agent_brief"])
+        self.assertIn("NORTH_STAR.md", packet["agent_brief"])
+        self.assertIn("docs/PREFERRED-PROCESS.md", packet["agent_brief"])
 
     def test_stopword_only_goal_marks_decision_history_unverified(self) -> None:
         history = cb.decision_history_context(self.workdir, "the and for")

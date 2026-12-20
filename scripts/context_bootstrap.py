@@ -691,7 +691,11 @@ def repo_local_context(workdir: Path, terms: list[str], max_chars: int) -> dict[
     reasons: list[str] = []
     files: list[dict[str, Any]] = []
 
-    for rel in REPO_LOCAL_FILES:
+    guidance = ("NORTH_STAR.md", "docs/PREFERRED-PROCESS.md")
+    local_guides = [name for name in guidance if (workdir / name).is_file()
+                    and not (workdir / name).is_symlink()
+                    and (workdir / name).resolve().is_relative_to(workdir.resolve())]
+    for rel in (*local_guides, *REPO_LOCAL_FILES):
         path = workdir / rel
         if rel.endswith("state.json"):
             summary, reason = load_state_summary(path)
@@ -1399,6 +1403,12 @@ def agent_brief(packet: dict[str, Any]) -> str:
         f"- Codex memory: {len(codex.get('registry_hits') or [])} registry hits; {len(codex.get('rollout_hits') or [])} rollout summaries.",
         f"- Rally/coordination: {'checked' if rally.get('checked') else 'skipped'}; reasons={rally.get('reasons') or []}",
     ]
+
+    guides = {item["path"] for item in repo.get("files", []) if item.get("exists")}
+    if "NORTH_STAR.md" in guides:
+        lines.insert(2, "- Product direction: read the full repository NORTH_STAR.md before planning. It takes precedence over older summaries of product intent.")
+    if "docs/PREFERRED-PROCESS.md" in guides:
+        lines.insert(3, "- Working preferences: read docs/PREFERRED-PROCESS.md before selecting verification and dogfooding steps.")
 
     mode = packet.get("no_regrets") or {}
     if mode.get("announcement"):

@@ -5,6 +5,8 @@ by dependencies, uncertainty, risk, and available checks. File count and line
 count alone do not select a workflow. The host's intent owner stays authoritative;
 these are execution structures within that owner.
 
+Read the target repository’s `NORTH_STAR.md` and `docs/PREFERRED-PROCESS.md` when present. Use the approved product wording ahead of older summaries. Keep proposed changes separate until explicitly approved. For Build Loop itself, see the [North Star](../../../NORTH_STAR.md) and [dogfooding preferences](../../../docs/PREFERRED-PROCESS.md).
+
 ## Retrieve project evidence before acting
 
 For direct work and fixed chains involving a bug, prior decision, recurring
