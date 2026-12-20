@@ -28,3 +28,20 @@ This is the December 19 integration baseline. Check the current Git history befo
 For every checkout, verify its common Git directory, revision, branch, ownership, local changes and ignored assets. Back up unique work and verify recoverability. Release only inactive checkouts with proven integration or an explicit archive disposition. Retain active work, unresolved source and unique evidence with a reason. Do not force-delete branches or overwrite local edits.
 
 Report the takeaway first. Separate committed source, installed version, observed agent behavior and remaining uncertainty. Roll back a failed install from its backup. Revert a faulty integration with a new commit that preserves later work. Keep publication separate from local integration.
+
+## Reconciliation evidence
+
+The initial inventory had 17 registered checkouts, including one missing directory. Only the primary checkout remains. The five divergent branch tips were integrated with adaptations. The pre-bash patch from an additional staged checkout matched the integrated files byte for byte. The installer test now uses an isolated home. The UI helper treats explicit requests as requests for options, respects a selected direction and leaves release authority with the owner. The broader set of branches without registered checkouts was outside this inventory.
+
+## First matched coding task
+
+Four fresh Codex sessions fixed the same isolated save-state bug. Each had to ignore late or duplicate completions, preserve a zero-valued request ID and clear a prior error on retry. The harness ran the same independent assertions after each session. The native condition disabled the Build Loop plugin for that run. The other condition explicitly requested it and the recorded tool calls showed the guide was read. Test order was reversed across machines.
+
+| Mac | Condition | Elapsed | Uncached input tokens | Output tokens | Acceptance |
+|---|---|---:|---:|---:|---|
+| MacBook Pro | Native | 32.4 s | 27,306 | 724 | Pass |
+| MacBook Pro | Build Loop | 42.8 s | 35,174 | 1,195 | Pass |
+| Studio | Build Loop | 72.1 s | 28,283 | 2,143 | Pass |
+| Studio | Native | 53.6 s | 21,189 | 1,186 | Pass |
+
+Build Loop added time and tokens without improving this check. Favor direct execution for bounded changes. This was one fixture per condition per host. Provider model parity, all quality dimensions and dollar costs were not independently verified. Repeat on a shared dependency before drawing broader conclusions.
