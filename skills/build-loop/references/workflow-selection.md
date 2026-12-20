@@ -25,6 +25,10 @@ source and distinguish an unavailable lookup from an empty result. Skip unrelate
 small tasks, disabled memory, and duplicate lookups for the same goal. Adaptive
 work uses the existing Phase 1 context_bootstrap.py lookup instead.
 
+## Prioritize competing next steps
+
+When asked for the highest ROI next step, what to prioritize or which experiment to run next, use [highest-roi](../../highest-roi/SKILL.md) before committing resources. Preserve advice-only requests. Skip this comparison for routine execution of an already chosen task.
+
 ## Choose the evidence before spending resources
 
 Deliver exceptional software that fulfills the user's intent. Use as much reasoning or compute as improves that outcome within authorization and budget. At equal quality require a measured improvement in time, cost, compute or user effort. Unknown quality cannot establish a tie.
