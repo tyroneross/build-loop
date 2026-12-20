@@ -1,0 +1,95 @@
+{
+  "book": [
+    {
+      "arm": "trace",
+      "revision": 3,
+      "expression": "The dead branch is everything before `if False else`: that condition is always false, so only the `else` side runs. What remains selects `ref`, or `legacy` when `ref` is None and `kind` is `ack`, and maps `\"\"` to None.\n\n(None if kind not in (\"ack\", \"receipt\") or ref == \"\" or ref is None and (kind != \"ack\" or legacy == \"\") else ref if ref is not None else legacy)",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0869209,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 21373,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 136
+      },
+      "error": "SyntaxError",
+      "seconds": 4.225
+    },
+    {
+      "arm": "control",
+      "revision": 3,
+      "expression": "(ref if ref != \"\" else None) if ref is not None and kind in (\"ack\", \"receipt\") else legacy if kind == \"ack\" and legacy != \"\" else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0922689,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 21345,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 682
+      },
+      "failures": 0,
+      "seconds": 7.178
+    }
+  ],
+  "studio": [
+    {
+      "arm": "control",
+      "revision": 3,
+      "expression": "ref if kind in ('ack', 'receipt') and ref not in (None, \"\") else legacy if kind == 'ack' and ref is None and legacy != \"\" else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0595549,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13854,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 407
+      },
+      "failures": 0,
+      "seconds": 4.554
+    },
+    {
+      "arm": "trace",
+      "revision": 3,
+      "expression": "None if kind not in ('ack', 'receipt') else (ref if ref != \"\" else None) if ref is not None else legacy if kind == 'ack' and legacy != \"\" else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0561729,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13876,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 60
+      },
+      "failures": 0,
+      "seconds": 2.041
+    }
+  ],
+  "blind": {
+    "candidates": {
+      "A": "The dead branch is everything before `if False else`: that condition is always false, so only the `else` side runs. What remains selects `ref`, or `legacy` when `ref` is None and `kind` is `ack`, and maps `\"\"` to None.\n\n(None if kind not in (\"ack\", \"receipt\") or ref == \"\" or ref is None and (kind != \"ack\" or legacy == \"\") else ref if ref is not None else legacy)",
+      "B": "ref if kind in ('ack', 'receipt') and ref not in (None, \"\") else legacy if kind == 'ack' and ref is None and legacy != \"\" else None",
+      "C": "None if kind not in ('ack', 'receipt') else (ref if ref != \"\" else None) if ref is not None else legacy if kind == 'ack' and legacy != \"\" else None",
+      "D": "(ref if ref != \"\" else None) if ref is not None and kind in (\"ack\", \"receipt\") else legacy if kind == \"ack\" and legacy != \"\" else None"
+    },
+    "receipt": {
+      "expression": "{\"A\": {\"accept\": false, \"reason\": \"The expression itself is correct, but the submission breaks the expression-only contract by adding Markdown prose, and that prose describes an `if False else` dead branch that is not in the code.\"}, \"B\": {\"accept\": true, \"reason\": \"Correct for every case, including ID 0 and both tombstones, with flat, explicit conditions that mirror the spec.\"}, \"C\": {\"accept\": true, \"reason\": \"Correct and free of dead code: it gates on kind first, then handles the ref tombstone, then the ack-only legacy fallback, though the chained conditionals are a little dense.\"}, \"D\": {\"accept\": true, \"reason\": \"Correct and short, though the legacy branch relies on the first condition to imply ref is None rather than stating it.\"}}",
+      "models": [
+        "claude-fable-5-2"
+      ],
+      "usd": 0.4326658,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 22590,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 1777
+      }
+    }
+  }
+}

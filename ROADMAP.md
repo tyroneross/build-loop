@@ -14,9 +14,9 @@ Keep direct, sequential and adaptive routes available. Verify the installed guid
 
 Use [batched verification and host measurements](docs/EXECUTION-EFFICIENCY.md) where they improve verified delivery. Next, compare successful integration and failure recovery on a shared dependency. Require complete input identity and explicit permission before reusing verification across runs.
 
-### Next experiment · Recovery after failure
+### Next experiment · Missing dependency contracts
 
-Use the [highest-ROI decision process](skills/highest-roi/SKILL.md). Compare a standard retry with a retry given targeted diagnostics from the same failed change. First test a previously unseen shared dependency. Stop for a regression, missed requirement or unjustified overhead. A single success warrants another discriminating case, not a default change.
+The [first paired retry](experiments/paired-recovery/README.md) found no extra accepted repairs when both arms already had the complete contract. Test a real failed change where a dependency supplies missing information. Keep repository access and the output contract identical. Compare standard retry with one relevant excerpt, then check the raw result through the first consumer. Stop for regressions, broken output or unjustified cost.
 
 ## 2. Prove the benefit
 

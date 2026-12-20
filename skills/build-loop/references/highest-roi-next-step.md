@@ -20,6 +20,10 @@ For the proposed repair trial, compare standard retries with targeted evidence o
 
 Start with one informative pair to find disqualifying defects. Expand across differing failure types only if more observations could change the decision. One pair cannot establish a general advantage. Adopt only if recovery improves without material quality regressions and incremental cost is justified. At equal quality require a measurable efficiency gain.
 
+### When to add diagnostic context
+
+First identify what the retry lacks. If the contract is already explicit, do not add a trace by habit. When a failure reveals missing information, supply the smallest relevant evidence as data. Keep the required response format explicit and unchanged in both arms. Verify the raw result with its consumer before counting recovery. Reject dead code and misleading branches even if functional tests pass. See the [paired retry evidence](../../../experiments/paired-recovery/README.md).
+
 ## Report the decision
 
 Lead with one recommendation and the limiting constraint. Give the strongest evidence for and against it, indicate what is estimated, and state what would change the recommendation. End with the next executable action and the condition for stopping or reversing it. See the [Rally example](../../../docs/EXECUTION-EFFICIENCY.md#lessons-from-a-failed-release-check).

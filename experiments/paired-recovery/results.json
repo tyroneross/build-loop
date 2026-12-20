@@ -1,0 +1,103 @@
+{
+  "book": [
+    {
+      "arm": "control",
+      "revision": 2,
+      "expression": "None if kind not in ('ack', 'receipt') else ref if ref not in (None, '') else legacy if kind == 'ack' and ref is None and legacy != '' else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0887709,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 21278,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 359
+      },
+      "failures": 0,
+      "regressions": 0,
+      "baseline_regressions": 0,
+      "seconds": 6.55
+    },
+    {
+      "arm": "trace",
+      "revision": 2,
+      "expression": "(\"\" if (ref if ref is not None or kind != \"ack\" else legacy) == \"\" else ref if ref is not None or kind != \"ack\" else legacy) or None if False else (None if kind not in (\"ack\", \"receipt\") else (ref if ref != \"\" else None) if ref is not None else (legacy if legacy != \"\" else None) if kind == \"ack\" else None)",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0863389,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 21270,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 119
+      },
+      "failures": 0,
+      "regressions": 0,
+      "baseline_regressions": 0,
+      "seconds": 4.185
+    }
+  ],
+  "studio": [
+    {
+      "arm": "trace",
+      "revision": 2,
+      "expression": "(ref if ref != '' else None) if ref is not None and kind in ('ack', 'receipt') else (legacy if legacy != '' else None) if kind == 'ack' else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0593929,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13871,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 384
+      },
+      "failures": 0,
+      "regressions": 0,
+      "baseline_regressions": 0,
+      "seconds": 4.505
+    },
+    {
+      "arm": "control",
+      "revision": 2,
+      "expression": "(\"\" if False else None) if kind not in ('ack', 'receipt') else (ref if ref != \"\" else None) if ref is not None else legacy if kind == 'ack' and legacy != \"\" else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0559089,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13795,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 66
+      },
+      "failures": 0,
+      "regressions": 0,
+      "baseline_regressions": 0,
+      "seconds": 2.263
+    }
+  ],
+  "blind": {
+    "candidates": {
+      "A": "(\"\" if False else None) if kind not in ('ack', 'receipt') else (ref if ref != \"\" else None) if ref is not None else legacy if kind == 'ack' and legacy != \"\" else None",
+      "B": "(ref if ref != '' else None) if ref is not None and kind in ('ack', 'receipt') else (legacy if legacy != '' else None) if kind == 'ack' else None",
+      "C": "(\"\" if (ref if ref is not None or kind != \"ack\" else legacy) == \"\" else ref if ref is not None or kind != \"ack\" else legacy) or None if False else (None if kind not in (\"ack\", \"receipt\") else (ref if ref != \"\" else None) if ref is not None else (legacy if legacy != \"\" else None) if kind == \"ack\" else None)",
+      "D": "None if kind not in ('ack', 'receipt') else ref if ref not in (None, '') else legacy if kind == 'ack' and ref is None and legacy != '' else None"
+    },
+    "receipt": {
+      "expression": "{\"A\": {\"accept\": false, \"reason\": \"Behaviour is correct, but the leading `(\\\"\\\" if False else None)` is a dead, misleading branch that should just be `None`.\"}, \"B\": {\"accept\": true, \"reason\": \"Correct on all cases, including zero IDs and both tombstones, with no dead code and a short, readable structure.\"}, \"C\": {\"accept\": false, \"reason\": \"The entire first half sits behind `if False`, so it is unreachable dead code that adds heavy, unjustified complexity.\"}, \"D\": {\"accept\": true, \"reason\": \"Correct and compact: zero IDs are preserved and the `ref is None` guard stops an empty-string ref falling through to legacy.\"}}",
+      "models": [
+        "claude-fable-5-2"
+      ],
+      "usd": 0.40977779999999997,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 22577,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 1210
+      }
+    }
+  }
+}

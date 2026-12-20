@@ -19,3 +19,7 @@ Make execution efficiency a decision on every workflow. The [host comparison](pl
 ## December 20, 2026 · Prioritize the constraint
 
 Use the [highest-ROI next step](../skills/highest-roi/SKILL.md) when choosing what to improve. The owner requested an outcome-based process that values conditional interventions and matched evidence. The [Rally case](EXECUTION-EFFICIENCY.md#lessons-from-a-failed-release-check) supports faster recognition of existing evidence. The broader claim that targeted context improves repair recovery remains a hypothesis. Preserve the approved North Star and every required quality check.
+
+## December 20, 2026 · Conditional diagnostic context
+
+Keep a standard retry available when requirements are already complete. The [paired trial](../experiments/paired-recovery/README.md) produced one accepted repair per arm across two machines after blind review. A subsequent diagnostic cleanup broke a strict response format. Preserve the raw output requirement and verify the consuming workflow. Revisit the choice when a missing contract changes recovery on fresh tasks.
