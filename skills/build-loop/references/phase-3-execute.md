@@ -7,6 +7,8 @@ For selected build products and benchmarks, follow [build output retention](../.
 
 > Loaded from `skills/build-loop/SKILL.md` summary. Contains the full Execute phase: parallel subagent dispatch, single-writer git contract, and C5 halt-and-ask backstop.
 
+Apply [behavior and resource rules](workflow-selection.md#match-behavior-and-resources-to-the-work) to each implementation. Identify what triggers the work, which state controls it and what ends it. Prefer the existing feature module and a narrow interface. Tell workers which shared resources they may reuse and who closes them.
+
 ## Phase 3: Execute — Build With Agents
 
 **Goal**: Implement the plan using parallel subagents where possible.

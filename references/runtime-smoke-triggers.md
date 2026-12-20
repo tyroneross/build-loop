@@ -2,6 +2,10 @@
 
 # Runtime Smoke Triggers
 
+## Server ownership
+
+Batch affected routes on one compatible development server. The Next.js adapter checks the local development lock, process, user, working directory and listener where supported. A borrowed server stays running. Its process output is outside the probe, so inspect the owner’s logs separately if required. For startup changes or a different environment, arrange a fresh isolated run. Never restart a borrowed server. The fresh-server path owns cleanup and uses readiness signals with bounded TCP fallback. The SSE restart check still exercises startup.
+
 ## What triggers a runtime smoke and why
 
 A runtime smoke test fires when a build changes a file that is directly responsible for rendering a user-facing route, handling an API request, or booting a server. The test catches the class of failure that static analysis misses: a component that imports cleanly but throws at mount time, a page that returns HTTP 200 with an Application Error body, or a dev-server that refuses to start after a middleware change. It is placed **after** code-based graders (type-check, lint, unit tests) and **before** LLM judges, so it acts as a cheap binary gate on the most common live-render failure mode.

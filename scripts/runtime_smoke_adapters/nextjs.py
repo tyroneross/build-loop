@@ -21,7 +21,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import socket
+import threading
 import subprocess
 import sys
 import time
@@ -34,13 +36,6 @@ ADAPTER_NAME = "nextjs"
 BOOT_TIMEOUT_SECONDS = 30
 TOTAL_TIMEOUT_SECONDS = 60
 ROUTE_REQUEST_TIMEOUT_SECONDS = 10
-
-# Patterns that indicate Next.js has started successfully
-_READY_PATTERNS = [
-    re.compile(r"started server on", re.IGNORECASE),
-    re.compile(r"ready\s*[-–]?\s*started", re.IGNORECASE),
-    re.compile(r"Local:\s+http://", re.IGNORECASE),
-]
 
 
 def _load_package_json(workdir: Path) -> dict:
@@ -129,53 +124,88 @@ def _map_files_to_routes(changed_files: list[str]) -> list[str]:
     return unique
 
 
-def _wait_for_server(proc: subprocess.Popen, port: int, deadline: float) -> bool:
-    """Poll for a ready signal or until deadline.
+def _existing_server(workdir: Path, changed_files: list[str]) -> tuple[int, int] | None:
+    """Treat the Next dev lock as a hint. Never send probes to an arbitrary port."""
+    lock = workdir / ".next/dev/lock"
+    if not lock.exists() or os.name != "posix":
+        return None
+    try:
+        if lock.is_symlink() or not lock.is_file() or lock.stat().st_size > 4096:
+            return None
+        data = json.loads(lock.read_text())
+        pid, port = data["pid"], data["port"]
+        if type(pid) is not int or pid <= 1 or type(port) is not int or not 0 < port <= 65535:
+            return None
 
-    Primary signal: TCP connect to the bound port. This is the authoritative
-    boot signal across all Next.js versions and runtimes. Newer Next versions
-    write the ready line to stderr, so a stdout-readline-only path can hang.
+        def inspect(*args: str) -> str:
+            return subprocess.check_output(args, text=True, timeout=2, stderr=subprocess.DEVNULL).strip()
 
-    Secondary signal: stdout line scan (best-effort, non-blocking via
-    os.set_blocking). Useful when TCP connect is delayed by middleware.
-    """
-    ready_pattern = re.compile(
-        r"(started server on|ready\s*[-–]?\s*started|Local:\s+http://)", re.IGNORECASE
-    )
-    # Best-effort: switch stdout to non-blocking so readline cannot hang.
-    if proc.stdout is not None:
+        if inspect("ps", "-p", str(pid), "-o", "comm=").split(" ")[0] != "next-server":
+            return None
+        query = ("lsof", "-nP", "-a", "-p", str(pid), "-u", str(os.getuid()))
+        cwd = inspect(*query, "-d", "cwd", "-Fn").splitlines()
+        listener = inspect(*query, f"-iTCP:{port}", "-sTCP:LISTEN", "-Fn").splitlines()
+        if f"n{workdir.resolve()}" in cwd and any(
+            line in listener for line in (f"n127.0.0.1:{port}", f"n*:{port}")
+        ):
+            startup = ("next.config.", ".env", "server.", "package.json", "package-lock.",
+                       "yarn.lock", "pnpm-lock.", "bun.lock", "instrumentation.")
+            if any(Path(f).name.startswith(startup) for f in changed_files):
+                raise RuntimeError("restart required for server inputs; preserve the existing server")
+            return pid, port
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _stop_owned(proc: subprocess.Popen) -> None:
+    """Only signal the private session we created, including npm child processes."""
+    if os.name == "posix":
         try:
-            os.set_blocking(proc.stdout.fileno(), False)
-        except (OSError, ValueError):
-            # Not a real fd or already closed — skip the line scan path.
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
             pass
+    elif proc.poll() is None:
+        proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        if os.name == "posix":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            proc.kill()
+        proc.wait()
 
-    while time.monotonic() < deadline:
-        # Process died early (crash, port-in-use, missing dep)
+
+def _wait_for_server(proc: subprocess.Popen, port: int, deadline: float,
+                     hydration: threading.Event) -> bool:
+    """Wake on readiness output or exit. Probe TCP for wrappers without a signal."""
+    wake = threading.Event()
+
+    def drain() -> None:
+        with proc.stdout as stream:
+            for line in stream:
+                if b"hydration" in line.lower():
+                    hydration.set()
+                if b"ready" in line.lower():
+                    wake.set()
+        wake.set()
+
+    threading.Thread(target=drain, daemon=True).start()
+    delay = 0.05
+    while proc.poll() is None and time.monotonic() < deadline:
+        wake.wait(max(0, min(delay, deadline - time.monotonic())))
+        wake.clear()
         if proc.poll() is not None:
-            return False
-
-        # Primary: TCP connect to the bound port
+            break
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-                # Port is open — server likely up; give it 0.5s to finish startup
-                time.sleep(0.5)
                 return True
         except OSError:
-            pass
-
-        # Secondary: non-blocking stdout line scan
-        if proc.stdout is not None:
-            try:
-                line = proc.stdout.readline()
-            except (OSError, BlockingIOError, ValueError):
-                line = b""
-            if line:
-                decoded = line.decode("utf-8", errors="replace").rstrip()
-                if ready_pattern.search(decoded):
-                    return True
-
-        time.sleep(0.2)
+            delay = min(delay * 2, 1.0)
     return False
 
 
@@ -195,7 +225,7 @@ def _check_route(base_url: str, route: str) -> dict[str, Any]:
             status = resp.status
     except urllib.error.HTTPError as e:
         finding["http_status"] = e.code
-        if e.code >= 500:
+        if e.code == 404 or e.code >= 500:
             finding["render_status"] = "fail"
             finding["finding"] = f"HTTP {e.code} response"
         return finding
@@ -207,7 +237,7 @@ def _check_route(base_url: str, route: str) -> dict[str, Any]:
 
     finding["http_status"] = status
 
-    if status >= 500:
+    if status == 404 or status >= 500:
         finding["render_status"] = "fail"
         finding["finding"] = f"HTTP {status}"
         return finding
@@ -270,7 +300,7 @@ def run(changed_files: list[str], workdir: Path) -> dict:
             "findings": [],
         }
 
-    # 3. Find a free port and spawn the dev server. The bind/release/Popen
+    # Borrow a verified dev server or start one for this probe. The bind/release/Popen
     #    sequence has a small TOCTOU window; on busy hosts another process
     #    can claim the port between _find_free_port() and Popen. Retry up
     #    to 3 times with a fresh port if the dev server dies before boot.
@@ -285,8 +315,13 @@ def run(changed_files: list[str], workdir: Path) -> dict:
         boot_deadline = time.monotonic() + BOOT_TIMEOUT_SECONDS
         total_deadline = start_time + TOTAL_TIMEOUT_SECONDS
 
-        ready = False
-        for attempt in range(3):
+        borrowed = _existing_server(workdir, changed_files)
+        hydration = threading.Event()
+        ready = borrowed is not None
+        if borrowed:
+            base_url = f"http://127.0.0.1:{borrowed[1]}"
+        attempts = 0 if borrowed else 3
+        for _ in range(attempts):
             port = _find_free_port()
             base_url = f"http://127.0.0.1:{port}"
             cmd = (
@@ -298,24 +333,21 @@ def run(changed_files: list[str], workdir: Path) -> dict:
                 cmd,
                 cwd=str(workdir),
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
-            ready = _wait_for_server(proc, port, min(boot_deadline, total_deadline))
+            ready = _wait_for_server(proc, port, min(boot_deadline, total_deadline), hydration)
             if ready:
                 break
             # Boot failed — kill cleanly and decide whether to retry. Retry
             # is meaningful only when we still have boot-deadline budget AND
             # the process exited (vs. hung). A hung process means something
             # other than port-in-use, so don't retry.
-            if proc and proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                proc = None
-                break  # hang, not port race
+            hung = proc.poll() is None
+            _stop_owned(proc)
             proc = None
+            if hung:
+                break
             if time.monotonic() >= boot_deadline:
                 break
 
@@ -341,22 +373,10 @@ def run(changed_files: list[str], workdir: Path) -> dict:
 
             finding = _check_route(base_url, route)
 
-            # 4d. Also check stderr for hydration mismatches (captured after GET)
-            # Drain any available stderr output for this route
-            if proc.stderr and hasattr(proc.stderr, "read1"):
-                try:
-                    err_chunk = proc.stderr.read1(8192)  # type: ignore[attr-defined]
-                    err_text = err_chunk.decode("utf-8", errors="replace") if err_chunk else ""
-                    if "Hydration" in err_text or "hydration" in err_text:
-                        if finding["render_status"] != "fail":
-                            finding["render_status"] = "fail"
-                            finding["finding"] = "Hydration mismatch detected in server stderr"
-                except (OSError, ValueError, AttributeError):
-                    # ValueError on closed pipe; AttributeError if read1 vanishes
-                    # between the hasattr check and the call (rare but possible
-                    # when the subprocess dies mid-read).
-                    pass
-
+            if hydration.is_set() and finding["render_status"] != "fail":
+                finding["render_status"] = "fail"
+                finding["finding"] = "Hydration mismatch detected in server output"
+            hydration.clear()
             findings.append(finding)
 
         # Check total wall-clock
@@ -369,10 +389,14 @@ def run(changed_files: list[str], workdir: Path) -> dict:
                 "findings": findings,
             }
 
+        if borrowed and _existing_server(workdir, changed_files) != borrowed:
+            raise RuntimeError("dev server changed during smoke")
         # 4g. Evaluate overall status
         any_fail = any(f["render_status"] == "fail" for f in findings)
         return {
             "status": "fail" if any_fail else "pass",
+            "server": "borrowed" if borrowed else "owned",
+            "server_output_checked": not borrowed,
             "adapter": ADAPTER_NAME,
             "checked_routes": routes,
             "findings": findings,
@@ -387,11 +411,5 @@ def run(changed_files: list[str], workdir: Path) -> dict:
             "findings": findings,
         }
     finally:
-        # 4f + resource hygiene: always kill the dev server
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
+        if proc is not None:
+            _stop_owned(proc)

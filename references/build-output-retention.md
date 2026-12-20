@@ -2,6 +2,14 @@
 
 At the end of a build or benchmark, identify the future question and the files required to answer it. Capture them while the original checkout, nested repos and debug-object paths still resolve. Ordinary compiler caches follow existing cleanup rules.
 
+## Finish the run
+
+1. Verify the replacement works before retiring prior builds or app copies. Keep the current product, required rollback material, hard-to-recreate evidence and caches with a credible near-term reuse benefit. Retain the smallest useful failure log or reproduction input. Record why retained material matters and when to revisit it.
+2. Default to removing safely reproducible, run-owned temporary outputs without a clear future use. Archive only when a specific future need warrants it. Uncertain reuse favors removal once ownership and recoverability are clear. Unknown ownership, unique data, installed apps, active consumers and user-managed backups require separate review. Follow the existing cleanup and approval path for shared or staged material.
+3. After the final consumer exits, stop temporary services and close completed worker sessions. Preserve evidence and handoffs first. Release claims. Verify the intended commits reached the integration branch, check uncommitted and untracked work, ignored assets and other users, then remove only clean, run-owned worktrees and merged temporary branches. Keep blocked work discoverable with the owner, location, reason and next step. Report remaining resources.
+
+## Retain selected files
+
 Any agent with shell access to the build machine can run these commands. Use the installed Easy Terminal CLI and the Build Loop source or plugin directory. Pass the calling host name to `--host`, for example `cursor`, `muse` or `antigravity`. The writer keeps its standard host categories and records other host names in the reference. A chat-only model can read an exported receipt. A tool-enabled host must run the verification against the retained file.
 
 1. Record the exact producer revision, command, target, profile, toolchain and tests run. For each contributing nested repository, pass its relative path with `--nested-repo`. Retain a binary Git diff and any needed untracked inputs separately when edits matter.

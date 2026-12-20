@@ -99,6 +99,10 @@ Retained local evidence: `~/dev/research/runs/loop-quality-20261116/`, including
 `statistical-review.md`, and `implementation/`. Earlier evidence remains unchanged
 under `loop-options-20261115/`.
 
+## Scope and lifecycle
+
+Follow [behavior and resource rules](../../skills/build-loop/references/workflow-selection.md#match-behavior-and-resources-to-the-work). Prefer live state and demand-driven updates. Bound failure recovery and access lifetimes. Keep related behavior together so changes and verification stay local. Judge the approach by missed transitions, regressions, duplicate launches, time to useful feedback and resources left behind. Verify that borrowed services survive and owned ones stop. Retain artifacts according to [expected reuse and recovery needs](../../references/build-output-retention.md#finish-the-run).
+
 ## December 19 development checks
 
 Fresh Codex sessions on a MacBook Pro and Mac Studio used staged guidance on synthetic fixtures. On 12,002 rows, one first answer treated an exact claim as a minimum. After clarifying the comparison, both rejected the $500,000 claim and computed $508,528 after deduplication. Both fixed a separate search bug while leaving a navigation choice pending and a protected fixture unchanged.

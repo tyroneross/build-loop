@@ -6,6 +6,8 @@ Build Loop validates the changed behavior with the smallest test set that covers
 the affected paths, acceptance criteria, and named risks. A green narrow test is
 credible only when the selection record shows complete coverage.
 
+Start from the affected user workflow, then trace shared contracts and their consumers. Record the risk each selected test covers. Reuse an existing assertion before creating a new test. Scope local collection and execution together. Widen only when a dependency, uncovered risk or required boundary warrants it. A change to one button label warrants checking that button in context. A change to the shared button component also warrants representative consumers of the affected variants.
+
 ## Manifest
 
 Write or reuse `.build-loop/runs/<run_id>/acceptance-lanes.json` during Plan.
