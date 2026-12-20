@@ -449,11 +449,15 @@ def main(argv: list[str] | None = None) -> int:
         from decision_review import main as review_decision
 
         return review_decision()
-    native_rc = _try_native_cli(effective_argv)
+    # Only the host Review invocation adds working-tree evidence. Keep the
+    # native and Python pure-profile interfaces interchangeable.
+    review = any(arg.split("=", 1)[0] == "--review-base" for arg in effective_argv)
+    native_rc = None if review else _try_native_cli(effective_argv)
     if native_rc is not None:
         return native_rc
     parser = argparse.ArgumentParser(description="Emit build-loop quality gate trigger profile")
     parser.add_argument("--context", help="JSON context file; defaults to .build-loop/state.json when present")
+    parser.add_argument("--review-base", help="Build start commit SHA for automatic Python preflight")
     parser.add_argument("--changed-file", action="append", default=[], help="Changed file path; repeatable")
     parser.add_argument("--lines-changed", type=int, help="Expected or actual absolute line delta")
     parser.add_argument("--json", action="store_true", help="emit JSON (default)")
@@ -465,7 +469,16 @@ def main(argv: list[str] | None = None) -> int:
         context = {k: v for k, v in context.items() if _norm_key(k) not in override_keys}
         for key in ("loc_delta", "lines_changed", "changed_lines"):
             context[key] = abs(args.lines_changed)
-    print(json.dumps(build_profile(context, args.changed_file), indent=2, sort_keys=True))
+    if args.review_base is not None:
+        from review_preflight import changed_paths, scan
+        try:
+            args.changed_file.extend(changed_paths(args.review_base))
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            parser.error(f"cannot determine review scope: {exc}")
+    profile = build_profile(context, args.changed_file)
+    if args.review_base is not None:
+        profile["preflight"] = scan(args.changed_file)
+    print(json.dumps(profile, indent=2, sort_keys=True))
     return 0
 
 

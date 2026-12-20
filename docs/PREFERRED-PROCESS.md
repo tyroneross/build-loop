@@ -40,3 +40,5 @@ See [execution evidence](plans/2026-12-19-execution-efficiency.md) for the obser
 
 - 2026-12-19 — Recorded the owner’s shell and execution preferences after a missed blocker caused repeated verification.
 - 2026-12-20 — Adopted the owner’s outcome-first prioritization method after a costly repeat verification.
+
+- 2026-12-20 — Continue authorized work after results, failures and resumptions. Reassess competing paths without requiring another prompt. Preserve approval limits and stop unchanged retries.

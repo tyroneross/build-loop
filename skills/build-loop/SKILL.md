@@ -417,6 +417,8 @@ Key steps: subagent-driven-development → model assignment (Sonnet default) →
 
 ## Phase 4: Review — Critic, Validate, Fact-Check, Simplify, Auto-Resolve, Report
 
+On entry and after every repair, run the [automatic preflight](references/phase-4-review.md#sub-step-a-critic-adversarial-read-only) as part of the review profile. Continue independent work. A clear scan never waives required review.
+
 Seven sub-steps run in order (A–G): Critic → Validate → Optimize (opt-in) → Fact-Check → Simplify → Auto-Resolve → Report. F (Auto-Resolve) drains non-destructive items via `scripts/autonomy_gate.py` (auto/warn/confirm/block routing). G (Report) is final-pass-only.
 
 Groundwork return: when Phase 1 accepted a request, Review-G emits `.designdoc/implementation-map.json` through `scripts/groundwork_exchange.py emit-map`; failures route to Iterate and Groundwork alone calculates convergence.

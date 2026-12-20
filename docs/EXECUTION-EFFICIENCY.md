@@ -53,3 +53,11 @@ See the [trial record](plans/2026-12-19-execution-efficiency.md) and [workflow s
 - **Decision.** Prefer early detection over a permanent observer or broad cache. It has a demonstrated failure to catch and needs no new service. Actual avoided reruns and future frequency are unknown. Reassess if the check produces false positives or fails to shorten verified delivery.
 
 For cross-host decisions, keep native batching available. The [Neon and Claude trial](plans/2026-12-19-execution-efficiency.md) showed how additional reads can cancel the benefit of fewer command launches. Measure recovery, integration and cost together. Follow the [next-step decision process](../skills/highest-roi/SKILL.md).
+
+## Automatic checks on review and repair
+
+Build Loop's Phase 4 instruction runs `scripts/review_trigger.py --review-base <build-start-sha> --json` from the repository root on each review. Add intended untracked files with repeated `--changed-file` arguments. Existing profile-only calls remain available. Tracked changes include the current working tree. Review file ownership and compare with the baseline before attributing a finding to the change.
+
+The preflight inspects regular Python files up to 1 MiB. It flags invalid syntax and conditional expressions with literal boolean tests. A finding prompts triage. Intentional guards, other languages, generated content and skipped files still require the appropriate checks. Continue independent work, route confirmed in-scope repairs through the existing loop and recheck the result. Record an unchanged failure as a blocker. No new service, timer, model request or file rewrite runs from the profiler.
+
+The [paired repair experiment](../experiments/paired-recovery/README.md#automatic-continuation) demonstrates a bounded, resumable model retry separately from everyday review.

@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "d054736bfd5d258bae0b4f8f3cf18926b93567370f183ea46292d2b6de5dff81"
+    "content_sha256": "77ad87d660c694e52e5993d1d60b39a9d8831d9a194efc8476672089ff41cf24"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1584,6 +1584,7 @@
       "scripts/reuse_plan.py": "Find existing implementations and check the reuse decision before a build.\"\"\"",
       "scripts/revalidate_self_review_findings.py": "Re-validate self-review findings against current code and disposition the closed ones.",
       "scripts/review_finding_gate.py": "Block final Review on severe or confirmed authorized findings without verified closure.\"\"\"",
+      "scripts/review_preflight.py": "Read-only review signals. Never run repository code or dispatch a model.\"\"\"",
       "scripts/review_trigger.py": "Deterministic quality-gate trigger profiler for build-loop Review.",
       "scripts/revoke_decision.py": "Explicit revoke for a decision (Scenario 8 — different from supersede).",
       "scripts/route_decision.py": "",

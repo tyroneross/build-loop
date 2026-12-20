@@ -29,6 +29,12 @@ work uses the existing Phase 1 context_bootstrap.py lookup instead.
 
 When asked for the highest ROI next step, what to prioritize or which experiment to run next, use [highest-roi](../../highest-roi/SKILL.md) before committing resources. Preserve advice-only requests. Skip this comparison for routine execution of an already chosen task.
 
+### Continue while the authorized goal remains open
+
+After a meaningful result, failure, unblock or resumed session, compare the verified outcome with the original acceptance criteria. If useful work remains, select and execute the smallest authorized next step automatically. Use [highest-roi](../../highest-roi/SKILL.md) when alternatives compete. Do not ask the user to say “continue” between steps. Skip the comparison for routine prerequisites. Do not turn advice into execution or extend the original scope.
+
+Reuse existing run and assignment records. Keep the last verified result, unresolved items, next check and what would change the decision. On resume, verify revision, ownership and prior effects before replaying anything. Never repeat a request with uncertain completion blindly. Mark blocked work for follow-up and proceed with unrelated authorized work. Stop a stalled approach when the same evidence would lead to the same attempt. Change approach only when new evidence or a different hypothesis warrants it. Respect review, budget and approval boundaries. Finish when the outcome is verified or report the specific blocker when no authorized action remains.
+
 ## Choose the evidence before spending resources
 
 Deliver exceptional software that fulfills the user's intent. Use as much reasoning or compute as improves that outcome within authorization and budget. At equal quality require a measured improvement in time, cost, compute or user effort. Unknown quality cannot establish a tie.

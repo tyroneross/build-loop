@@ -1,0 +1,107 @@
+{
+  "book": [
+    {
+      "arm": "control",
+      "revision": 2,
+      "expression": "None if kind not in ('ack', 'receipt') else ref if ref not in (None, '') else legacy if kind == 'ack' and ref is None and legacy != '' else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0887709,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 21278,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 359
+      },
+      "failures": 0,
+      "regressions": 0,
+      "baseline_regressions": 0,
+      "seconds": 6.55,
+      "requests": 0,
+      "next": "independent_review"
+    },
+    {
+      "arm": "trace",
+      "revision": 3,
+      "requests": 1,
+      "expression": "ref if kind in (\"ack\", \"receipt\") and ref not in (None, \"\") else legacy if kind == \"ack\" and ref is None and legacy != \"\" else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.09043689999999999,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 21292,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 520
+      },
+      "seconds": 10.152,
+      "failures": 0,
+      "next": "independent_review"
+    }
+  ],
+  "studio": [
+    {
+      "arm": "trace",
+      "revision": 2,
+      "expression": "(ref if ref != '' else None) if ref is not None and kind in ('ack', 'receipt') else (legacy if legacy != '' else None) if kind == 'ack' else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.0593929,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13871,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 384
+      },
+      "failures": 0,
+      "regressions": 0,
+      "baseline_regressions": 0,
+      "seconds": 4.505,
+      "requests": 0,
+      "next": "independent_review"
+    },
+    {
+      "arm": "control",
+      "revision": 3,
+      "requests": 1,
+      "expression": "None if kind not in ('ack', 'receipt') else (ref if ref != \"\" else None) if ref is not None else legacy if kind == 'ack' and legacy != \"\" else None",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "usd": 0.059378900000000005,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13860,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 387
+      },
+      "seconds": 4.368,
+      "failures": 0,
+      "next": "independent_review"
+    }
+  ],
+  "blind": {
+    "candidates": {
+      "A": "None if kind not in ('ack', 'receipt') else (ref if ref != \"\" else None) if ref is not None else legacy if kind == 'ack' and legacy != \"\" else None",
+      "B": "None if kind not in ('ack', 'receipt') else ref if ref not in (None, '') else legacy if kind == 'ack' and ref is None and legacy != '' else None",
+      "C": "(ref if ref != '' else None) if ref is not None and kind in ('ack', 'receipt') else (legacy if legacy != '' else None) if kind == 'ack' else None",
+      "D": "ref if kind in (\"ack\", \"receipt\") and ref not in (None, \"\") else legacy if kind == \"ack\" and ref is None and legacy != \"\" else None"
+    },
+    "receipt": {
+      "expression": "{\"A\": {\"accept\": true, \"reason\": \"Correct for all cases, including zero IDs and both tombstones, with no dead branches, though the unparenthesised chain is the densest of the four.\"}, \"B\": {\"accept\": true, \"reason\": \"Correct and readable: the kind guard comes first, the ref tombstone is blocked from fallthrough by the explicit `ref is None` check, and zero IDs are preserved.\"}, \"C\": {\"accept\": true, \"reason\": \"Correct and compact with symmetric tombstone handling, though the legacy branch relies on the reader inferring that ref is None once kind is 'ack'.\"}, \"D\": {\"accept\": true, \"reason\": \"Correct and the shortest flat chain, with an explicit `ref is None` guard that stops the tombstone falling through and membership tests that preserve zero IDs.\"}}",
+      "models": [
+        "claude-fable-5-2"
+      ],
+      "usd": 0.41172980000000003,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 22439,
+        "cache_read_input_tokens": 649,
+        "output_tokens": 1314
+      }
+    }
+  }
+}
