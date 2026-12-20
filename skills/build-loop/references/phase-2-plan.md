@@ -4,6 +4,9 @@
 
 > Loaded from `skills/build-loop/SKILL.md` summary. Contains the full Plan phase: task breakdown, dependency graph, mockup gate, and plan acceptance.
 
+
+For UI alternatives, use `scripts/ui_design_divergence.py --goal "<request>"` when it helps interpret the request. Treat `required: true` as a prompt to show distinct options. Honor the user's count and preferences. Feedback alone does not require more variants. Continue reversible development and keep consequential release decisions separate.
+
 ## Phase 2: Plan — Steps & Optimization
 
 **Goal**: Break work into executable steps, then optimize the plan before execution.

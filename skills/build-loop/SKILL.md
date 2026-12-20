@@ -20,6 +20,9 @@ below 3 runs it accrues; debug-only and budget-exhausted runs defer expensive mi
 If the selector is unavailable, use adaptive orchestration directly and report
 the missing reference; do not loop back to the failed read.
 
+
+For UI alternatives, use `scripts/ui_design_divergence.py --goal "<request>"` when it helps interpret the request. Treat `required: true` as a prompt to show distinct options. Honor the user's count and preferences. Feedback alone does not require more variants. Continue reversible development and keep consequential release decisions separate.
+
 ## Routing
 
 **`/build-loop:run` is the ONLY human-facing command.** Type it with any request in plain language — or just describe what you need — and the orchestrator classifies intent and routes to the right internal mode. You never pick a mode and have no other commands to remember; optional control flags (`--resume`, `--parallel`, `--no-regrets`) exist but are never required. Everything below is reached by intent, not by a separate command; agents/build-loop invoke these internally.

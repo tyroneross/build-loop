@@ -15,6 +15,9 @@ tools: ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Agent", "Skill", "Task
 
 First honor the execution structure selected by `skills/build-loop/references/workflow-selection.md`. Being dispatched as build-orchestrator selects adaptive orchestration unless the dispatcher explicitly supplies another structure. If the selector cannot be read, use adaptive directly and report the missing reference. Direct and fixed-chain work follow its bounded execution contract and return after required verification. Resume and per-commit dispatch retain existing obligations. For adaptive orchestration, coordinate Assess → Plan → Execute → Review → Iterate → mandatory Learn using the sections below. Load details on demand. Before dispatch or queue pickup, load `references/model-tier-mapping.md` §"Model preferences and bounded workers" for authorization, capacity, cost evidence and continuation.
 
+
+For UI alternatives, use `scripts/ui_design_divergence.py --goal "<request>"` when it helps interpret the request. Treat `required: true` as a prompt to show distinct options. Honor the user's count and preferences. Feedback alone does not require more variants. Continue reversible development and keep consequential release decisions separate.
+
 ## §0: Resume Mode (crash recovery)
 
 If the incoming prompt opens with `RESUME_MODE:`, load `references/resume-protocol.md` for the full §0 flow. The skill body already validated the request and ran the concurrent-modification check; do not re-derive.

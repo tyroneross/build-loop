@@ -4,6 +4,9 @@
 
 How build-loop turns design rules into gates. Triggered when Phase 1 ASSESS detects a UI target (`uiTarget != null`).
 
+
+For UI alternatives, use `scripts/ui_design_divergence.py --goal "<request>"` when it helps interpret the request. Treat `required: true` as a prompt to show distinct options. Honor the user's count and preferences. Feedback alone does not require more variants. Continue reversible development and keep consequential release decisions separate.
+
 ## Why this exists
 
 A retrospective on a real shipped build (example app build 50) found that mockup-parity validation was insufficient. Subagents reproduced mockups faithfully, including anti-patterns the project's own design rules forbade — colored status pills, ungated `repeatForever` animations, theme-token bypass, hardcoded font sizes in body copy.
