@@ -1,6 +1,6 @@
 ---
 name: highest-roi
-description: "Use when the user asks for the highest ROI next step, what to prioritize or which experiment would most change a decision. Skip routine execution of an already selected task."
+description: "Use when the user asks for the highest ROI next step, how to prioritize competing investments, or which experiment would most change a decision. Skip routine execution of an already selected task."
 user-invocable: false
 ---
 
