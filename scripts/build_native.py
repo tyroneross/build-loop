@@ -138,10 +138,20 @@ def source_paths(repo: Path = REPO) -> list[str]:
     return paths
 
 
-def compute_digest(repo: Path = REPO) -> str:
-    """Digest of the watched sources' working-tree bytes."""
+def compute_digest(repo: Path = REPO, *, archive: bool = False) -> str:
+    """Hash tracked inputs, or the exact contents of a clean Git archive."""
+    if archive:
+        # An exported tree has no index. Never consult the caller's checkout,
+        # which may contain staged or unstaged changes absent from the archive.
+        paths = sorted(str(p.relative_to(repo)) for name in WATCHED
+                       for p in repo.glob(name + "**/*" if name.endswith("/") else name)
+                       if p.is_file())
+        if not set(MIRRORED).issubset(paths):
+            raise BuildError("incomplete native source archive")
+    else:
+        paths = source_paths(repo)
     h = hashlib.sha256(b"build-loop native sources v1\n")
-    for rel in source_paths(repo):
+    for rel in paths:
         try:
             data = (repo / rel).read_bytes()
         except OSError:

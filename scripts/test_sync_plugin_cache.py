@@ -170,6 +170,39 @@ class SyncPluginCacheTests(unittest.TestCase):
         data = json.loads(result.stdout)
         self.assertEqual(data["source_mode"], "head")
 
+    def test_committed_sync_keeps_only_a_matching_installed_native_binary(self):
+        import build_native as native
+        for name in native.MIRRORED + ("Cargo.toml", "Cargo.lock", "crates/bl/src/main.rs"):
+            write(self.source / name, name)
+        commit_all(self.source, "native inputs")
+        digest = native.compute_digest(self.source)
+        dest = self.codex_cache / "bin/native"
+        binary = self.root / "built"
+        write(binary, "previously installed")
+        native.install(binary, dest, digest)
+        write(dest / "unrelated", "do not preserve")
+        write(self.source / "bin/native/bl", "untracked replacement")
+        write(self.source / native.MIRRORED[0], "dirty")
+
+        def sync():
+            result = run(["--host", "codex", "--source", str(self.source),
+                          "--cache", str(self.codex_cache), "--json"])
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+        sync()
+        self.assertEqual((dest / "bl").read_text(), "previously installed")
+        self.assertTrue(os.access(dest / "bl", os.X_OK))
+        self.assertFalse((dest / "unrelated").exists())
+        write(dest / native.CURRENT_NAME, "stale")
+        sync()
+        self.assertFalse((dest / "bl").exists())
+        native.install(binary, dest, digest)
+        write(self.source / "crates/bl/src/new.rs", "new input")
+        git(self.source, ["add", "crates"])
+        git(self.source, ["commit", "-m", "change native inputs"])
+        sync()
+        self.assertFalse((dest / "bl").exists())
+
     def test_default_sync_can_archive_plugin_subdirectory(self) -> None:
         artifact = self.source / "dist/codex"
         write(artifact / ".codex-plugin/plugin.json", json.dumps({

@@ -183,7 +183,25 @@ def _ensure_not_overlapping_source(source: Path, cache: Path) -> None:
         raise SyncError(f'refusing to sync into source path: {cache}')
 
 
-def sync_full_tree(source: Path, cache: Path, dry_run: bool) -> int:
+def _retain_native(cache: Path, staged: Path) -> None:
+    """Keep an existing, enabled Build Loop binary only for identical inputs."""
+    old, new = cache / "bin/native", staged / "bin/native"
+    if new.exists() or not (old / "bl").is_file() or not os.access(old / "bl", os.X_OK):
+        return
+    import build_native as native
+
+    digest = native.read_first_line(old / native.SIDECAR_NAME)
+    if not digest or digest != native.read_first_line(old / native.CURRENT_NAME):
+        return
+    try:
+        if digest != native.compute_digest(staged, archive=True):
+            return
+    except native.BuildError:
+        return  # Incomplete inputs require the normal shell fallback.
+    native.install(old / "bl", new, digest)
+
+
+def sync_full_tree(source: Path, cache: Path, dry_run: bool, *, retain_native: bool = False) -> int:
     count = 0
     for folder, dirs, files in os.walk(source):
         dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
@@ -196,11 +214,14 @@ def sync_full_tree(source: Path, cache: Path, dry_run: bool) -> int:
     tmp = copy_tree_to_temp(source, parent)
     archive = parent / ('.et-previous-' + cache.name + '-' + uuid.uuid4().hex)
     try:
+        current = tree_fingerprint(cache) if cache.is_dir() else None
+        if retain_native and current is not None:
+            _retain_native(cache, tmp)
         receipt = cache / '.et-source-receipt.json'
         if receipt.is_file():
             shutil.copy2(receipt, tmp / receipt.name)
         expected = tree_fingerprint(tmp)
-        if cache.is_dir() and tree_fingerprint(cache) == expected:
+        if current == expected:
             return 0
         archives = [p for pattern in ['.et-previous-*', '.et-failed-*', '.build-loop-sync-*']
                     for p in parent.glob(pattern) if p != tmp]
@@ -352,7 +373,8 @@ def sync_one_host(
             copied, missing = sync_targeted_files(source_for_sync, cache, args.files, args.dry_run)
             action = "dry_run" if args.dry_run else "targeted_sync"
         else:
-            copied = sync_full_tree(source_for_sync, cache, args.dry_run)
+            copied = sync_full_tree(source_for_sync, cache, args.dry_run,
+                                    retain_native=not args.dirty and manifest.get("name") == "build-loop")
             missing = []
             action = "dry_run" if args.dry_run else "full_sync"
 
