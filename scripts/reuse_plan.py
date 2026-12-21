@@ -90,7 +90,10 @@ def verify(lines, repo, required=False):
                                    cwd=root, capture_output=True, timeout=10)
             if files.returncode or files.stdout:
                 errors.append("Existing or unverified code requires a file-backed assessment")
-    if not re.search(r"\b(without|disable|remove|unplug|isolated|independent|detach)\b", data.get("Isolation test",""), re.I):
+    # Excluding tests does not demonstrate that the core runs without an extension.
+    if not re.search(r"\b(?:without|disable|remove|unplug|isolated|independent|detach|"
+                     r"(?:adapter|extension|module|plugin|component)s?\s+(?:excluded|disabled|removed))\b",
+                     data.get("Isolation test", ""), re.I):
         errors.append("Show how the core and other extensions work without this change")
     return errors
 

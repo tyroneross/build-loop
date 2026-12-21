@@ -35,7 +35,7 @@ Run `python3 scripts/execution_profile.py TRACE.jsonl` on one authorized local t
 
 | Host | Measurement and response |
 |---|---|
-| Codex | Count response items once. One orchestration call may run many shell commands. Group independent work and wait on the original session. |
+| Codex | Count response items once. One orchestration call may run many shell commands. `codex_usage_snapshot` reports the latest cumulative input and output counts available in the trace. Cached input is part of input. Never sum snapshots or treat a live snapshot as a final bill. |
 | Claude Code | Count distinct tool uses. Batch compatible reads or checks. Preserve working-directory isolation and tool approvals. Avoid loading every reference or script into context. |
 | Antigravity with Neon | Count completed steps once. Separate model responses from tools. Use complete inline diagnostics before opening logs. An active and a completed event for one step represent one call. |
 

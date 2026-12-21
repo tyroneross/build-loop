@@ -33,3 +33,23 @@ def test_final_usage_only_no_inferred_costs():
     result = profile([json.dumps(final)] * 2)
     assert result["host_receipt"] == {"duration_seconds": 1.2, "input_tokens": 90,
                                       "cache_read_tokens": 42}
+
+
+def test_codex_cumulative_snapshots_are_never_summed_or_treated_as_final():
+    def event(**totals):
+        return {"type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": totals, "last_token_usage": {"input_tokens": 7}}}}
+
+    latest = event(input_tokens=100, cached_input_tokens=90, output_tokens=20,
+                   reasoning_output_tokens=3, total_tokens=120, private="PRIVATE")
+    result = profile(map(json.dumps, [
+        event(input_tokens=93, output_tokens=16), latest, latest,
+        {"type": "event_msg", "payload": {"type": "token_count", "info": None}},
+        event(input_tokens=True, output_tokens=-1), event(input_tokens=1),
+    ]))
+    assert result["codex_usage_snapshot"] == {
+        "input_tokens": 100, "cached_input_tokens": 90, "output_tokens": 20,
+        "reasoning_output_tokens": 3, "total_tokens": 120}
+    assert result["hosts"] == ["codex"]
+    assert result["host_receipt"] == {} and not result["observed"]
+    assert "PRIVATE" not in json.dumps(result)

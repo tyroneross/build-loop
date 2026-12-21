@@ -44,6 +44,10 @@ def test_required_and_paths(repo):
 - Storage: share immutable data and expire test outputs
 """
     assert not issues(valid)
+    excluded = valid.replace("without the report adapter", "with Office and AI adapters excluded")
+    assert not issues(excluded)
+    assert issues(excluded.replace("excluded", "enabled"))
+    assert issues(excluded.replace("Office and AI adapters excluded", "integration tests excluded"))
     for before, after in [("Wiki/reader.py","../escape.py"),("extend","new"),("without","using"),("Core:", "Other:")]:
         assert issues(valid.replace(before, after))
     assert reuse_plan.candidates(repo,"reader")[0]["path"] == "Wiki/reader.py"

@@ -16,6 +16,8 @@ import re
 SHELL = {"Bash", "run_command", "exec_command", "run_shell_command"}
 READ = {"Read", "read_file", "view_file", "read_many_files"}
 WAITS = {"wait", "wait_agent", "write_stdin", "command_status", "TaskOutput"}
+CODEX_TOTALS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens",
+                "output_tokens", "reasoning_output_tokens", "total_tokens")
 
 
 def profile(lines):
@@ -23,6 +25,7 @@ def profile(lines):
     measures = Counter()
     hosts = set()
     usage = {}
+    codex_snapshot = {}
     for line in lines:
         try:
             row = json.loads(line)
@@ -31,6 +34,20 @@ def profile(lines):
             continue
         if not isinstance(row, dict):
             measures["malformed"] += 1
+            continue
+        # Codex repeats cumulative snapshots, including during an active turn.
+        # Keep one complete input/output pair, never a sum of events or deltas.
+        if row.get("type") == "event_msg":
+            event = row.get("payload")
+            if isinstance(event, dict) and event.get("type") == "token_count":
+                info = event.get("info")
+                totals = info.get("total_token_usage") if isinstance(info, dict) else None
+                if isinstance(totals, dict):
+                    fields = {k: totals[k] for k in CODEX_TOTALS
+                              if type(totals.get(k)) is int and totals[k] >= 0}
+                    if "input_tokens" in fields and "output_tokens" in fields:
+                        codex_snapshot = fields
+                        hosts.add("codex")
             continue
         # Read final host totals once. Streaming deltas and cached input
         # use different accounting rules across vendors.
@@ -115,8 +132,11 @@ def profile(lines):
                 fingerprints.add(digest)
                 if re.match(r"^\s*export\s+\w+=", command):
                     measures["export_prefixes"] += 1
-    return {"hosts": sorted(hosts), "observed": bool(measures["tool_calls"]),
-            "counts": dict(measures), "host_receipt": usage}
+    result = {"hosts": sorted(hosts), "observed": bool(measures["tool_calls"]),
+              "counts": dict(measures), "host_receipt": usage}
+    if codex_snapshot:
+        result["codex_usage_snapshot"] = codex_snapshot
+    return result
 
 
 if __name__ == "__main__":
