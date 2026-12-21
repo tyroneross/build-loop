@@ -24,6 +24,20 @@ Workflow selection now points agents to the repository North Star, scopes verifi
 - Renamed the repository-governance entrypoint to `repo-maintenance`; `repo-closeout` remains a one-release compatibility alias.
 - Repository artifact audits now discover nested caches recursively, protect canonical build roots by default, distinguish distributable release artifacts from ordinary build products, and surface live processes that reference already-removed artifact roots.
 
+## [0.49.0](https://github.com/tyroneross/build-loop/compare/build-loop-v0.48.0...build-loop-v0.49.0) (2026-12-21)
+
+
+### Features
+
+* delegate independent reviews automatically and harden Easy Terminal checks ([4bbb2fb](https://github.com/tyroneross/build-loop/commit/4bbb2fbd8d59faf2efdc9fe11d5d2bc278fbc900))
+* **google:** add Gemini 4 Neon/Carbon/3.8-Flash taxonomy rows, version-first inheritance, GEMINI_API_KEY preflight, and google.genai detector ([64190ac](https://github.com/tyroneross/build-loop/commit/64190acd0284807b4b23f3a29d68e3480c27ab4b))
+
+
+### Bug Fixes
+
+* recognize isolated adapters and report Codex usage snapshots ([dbcf052](https://github.com/tyroneross/build-loop/commit/dbcf052b684bedad60adf22c1d169120b00d1742))
+* retain current native Build Loop installations across committed cache syncs ([58abb0f](https://github.com/tyroneross/build-loop/commit/58abb0fbbc676c3b9ad8af5c0b68f56602a50659))
+
 ## [0.48.0](https://github.com/tyroneross/build-loop/compare/build-loop-v0.47.0...build-loop-v0.48.0) (2026-11-26)
 
 
