@@ -27,6 +27,20 @@ def test_missing_evidence_is_not_an_efficiency_win():
     assert profile(["{", "[]", "{}"]) == {"observed": False, "hosts": [], "counts": {"malformed": 2}, "host_receipt": {}}
 
 
+def test_malformed_fields_do_not_hide_later_calls():
+    rows = [
+        {"type": "response_item", "payload": {"type": "function_call", "call_id": []}},
+        {"event": "step_update", "step_update": {"state": "DONE", "conversation_id": {}}},
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": {}, "name": "Read"},
+            {"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "\ud800"}},
+            {"type": "tool_use", "id": "b", "name": "Read"},
+        ]}},
+    ]
+    assert profile(map(json.dumps, rows))["counts"] == {
+        "malformed": 4, "shell_calls": 1, "read_calls": 1, "tool_calls": 2}
+
+
 def test_final_usage_only_no_inferred_costs():
     final = {"event": "result", "result": {"duration_seconds": 1.2, "usage": {
         "input_tokens": 90, "cache_read_tokens": 42, "text": "PRIVATE"}}}

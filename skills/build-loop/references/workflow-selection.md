@@ -74,7 +74,7 @@ If owner feedback is pending or the first result is wrong, stop the sample at on
 
 ## Decide whether another agent helps
 
-Stay in the current session when it has the context and the next step is short or dependent. Delegate within host permissions for required independence, distinct expertise or independent work that shortens delivery. Estimate launch, context reload, tool setup, coordination and integration against expected benefit. Count cached and uncached inputs separately when known. Unknown cost is not free.
+Automatically delegate required independent reviews and useful bounded work without asking for permission. Honor explicit solo requests and host restrictions. Keep the original scope, approval limits and ownership rules. The optional `--parallel` flag signals a preference. Dispatch a separate read-only reviewer for required independent review even when it blocks the next step. Otherwise stay local for short or dependent work. Delegate for distinct expertise or independent work that shortens delivery. Estimate launch, context reload, tool setup, coordination and integration against expected benefit. Count cached and uncached inputs separately when known. Unknown cost is not free.
 
 Reuse an eligible session if that preserves independence. Send the smallest sufficient brief with the outcome, relevant paths and revision, constraints, owned scope, acceptance check and expected return. Link original evidence for verification. Avoid replaying the whole conversation or asking several workers to scan the same sources. Request a finding, evidence and unresolved risk. Reconsider staffing after the first result. Never drop a required reviewer to save tokens.
 
@@ -171,8 +171,7 @@ For a consequential staffing choice use the optional `scripts/route_decision.py 
 ## Add patterns only when useful
 
 **Parallelization** adds independent tasks with disjoint ownership, or independent
-review when required, to either a chain or adaptive run. Honor host delegation
-authorization and capacity. Sequential execution remains valid when delegation is
+review when required, to either a chain or adaptive run. Honor host delegation limits and capacity. Sequential execution remains valid when delegation is
 unavailable; a required independent review stays owed, never becomes a self-review
 pass. Before any dispatch, load the repository-root
 `references/model-tier-mapping.md` section "Model preferences and bounded workers";

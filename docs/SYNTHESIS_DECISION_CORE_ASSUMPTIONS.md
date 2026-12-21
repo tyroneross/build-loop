@@ -121,7 +121,7 @@ Increase Sonnet defaults only for categories where the suite shows no regression
 - Do not route all `synthesis_dimensions <= 5` work to Sonnet blindly; low-count work can still be high consequence.
 - Do not let Sonnet classify its own safety without deterministic preconditions.
 - Do not treat attestation lint as complete coverage; it verifies only dimensions that can be observed in the diff.
-- Do not treat Codex worker support as equivalent to Claude `Agent(...)` fan-out. Codex requires explicit user authorization for subagents.
+- Account for host-specific limits and worktree isolation when delegating automatically in Codex.
 
 ## Decision Rule
 

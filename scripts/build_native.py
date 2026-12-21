@@ -30,9 +30,8 @@ keep one current.
 
 The digest hashes working-tree bytes of the files ``git ls-files`` lists under
 those paths (the build compiles working-tree bytes). Paths are repo-relative
-and sorted; no mtimes, modes or absolute paths enter it. Without git (an
-installed plugin copy) no digest can be computed, nothing is written, and the
-binary stays off.
+and sorted; no mtimes, modes or absolute paths enter it. Standalone refresh requires Git. A committed cache sync can
+retain an enabled binary when its markers match the exported source digest.
 
 Known gap: a source change made outside an agent Edit/Write in a session
 whose project is this checkout (git checkout, pull or merge run through Bash,

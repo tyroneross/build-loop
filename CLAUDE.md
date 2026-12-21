@@ -10,6 +10,8 @@ Use [pending feedback](references/keep-going-policy.md#pending-feedback) to isol
 
 Select the smallest sufficient workflow using [workflow selection](skills/build-loop/references/workflow-selection.md): direct work for bounded operations, fixed chains for known dependent steps, and adaptive orchestration when uncertainty or risk requires it. File count alone does not select the full loop. This rule applies to Build Loop itself and consuming repositories. Required acceptance checks, independent review, isolation, and authority gates apply on every path. Judge workflow improvements by demonstrated user value against the same model using native tools; completion, extra checks, or lower cost alone do not prove better results.
 
+Automatically delegate required independent reviews and useful bounded work without asking for permission. Honor explicit solo requests and host restrictions. Keep the original scope, approval limits and ownership rules.
+
 **After any issue, reassess before retrying.** Return to Assess and follow the
 [canonical search-and-batch rule](skills/build-loop/SKILL.md#question-led-inspections-and-investigations)
 before rerunning the failed build or operation.

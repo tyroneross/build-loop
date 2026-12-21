@@ -92,7 +92,9 @@ def verify(lines, repo, required=False):
                 errors.append("Existing or unverified code requires a file-backed assessment")
     # Excluding tests does not demonstrate that the core runs without an extension.
     if not re.search(r"\b(?:without|disable|remove|unplug|isolated|independent|detach|"
-                     r"(?:adapter|extension|module|plugin|component)s?\s+(?:excluded|disabled|removed))\b",
+                     r"with\s+(?!(?:no|neither|zero)\b)[\w -]*?"
+                     r"\b(?:adapter|extension|module|plugin|component)s?\s+"
+                     r"(?:excluded|disabled|removed)(?=\s*(?:[.,;]|$)))\b",
                      data.get("Isolation test", ""), re.I):
         errors.append("Show how the core and other extensions work without this change")
     return errors

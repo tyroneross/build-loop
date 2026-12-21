@@ -20,6 +20,8 @@ Scope check first: read `../../skills/build-loop/references/workflow-selection.m
 
 If the selector cannot be read, load the canonical skill and use adaptive orchestration without retrying the selector. Report the missing selector; do not improvise a lighter path.
 
+Automatically delegate required independent reviews and useful bounded work without asking for permission. Honor explicit solo requests and host restrictions. Keep the original scope, approval limits and ownership rules.
+
 Higher-priority instructions and required repository checks still apply.
 
 Apply the selector’s project evidence step on direct and fixed-chain work before acting. Follow the selected path. For adaptive orchestration, specialist intent routing,

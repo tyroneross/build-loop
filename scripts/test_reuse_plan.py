@@ -48,6 +48,8 @@ def test_required_and_paths(repo):
     assert not issues(excluded)
     assert issues(excluded.replace("excluded", "enabled"))
     assert issues(excluded.replace("Office and AI adapters excluded", "integration tests excluded"))
+    for phrase in ("no adapters excluded", "no plugins disabled", "adapters excluded from test coverage"):
+        assert issues(excluded.replace("Office and AI adapters excluded", phrase))
     for before, after in [("Wiki/reader.py","../escape.py"),("extend","new"),("without","using"),("Core:", "Other:")]:
         assert issues(valid.replace(before, after))
     assert reuse_plan.candidates(repo,"reader")[0]["path"] == "Wiki/reader.py"

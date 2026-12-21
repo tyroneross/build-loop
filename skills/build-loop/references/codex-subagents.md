@@ -6,9 +6,9 @@ Use this adapter when Build Loop runs inside Codex. It translates Build Loop's h
 
 ## Core Rule
 
-Codex may use subagents only when the user explicitly authorizes delegation or parallel agent work. Examples: "use subagents", "parallelize this", "delegate", "spin up workers", or `/build-loop --parallel ...`.
+Automatically delegate required independent reviews and useful bounded work without asking for permission. Honor explicit solo requests and host restrictions. Keep the original scope, approval limits and ownership rules. Follow [workflow selection](workflow-selection.md#decide-whether-another-agent-helps).
 
-If authorization is absent, keep the work local in the lead Codex session. Still write the same MECE plan and ownership packets, but do not spawn workers.
+When delegation is unavailable, continue eligible work locally. A required independent review stays owed. Never count inline review as independent.
 
 ## Role Mapping
 
@@ -16,28 +16,28 @@ If authorization is absent, keep the work local in the lead Codex session. Still
 |---|---|---|
 | Codebase question | `explorer` | The answer can be read-only, bounded, and returned as facts with file paths. |
 | Implementation slice | `worker` | The write set is disjoint from other workers and the interface contract is clear. |
-| Phase 4 review passes | lead session inline, or `explorer` if authorized | See the enumerated passes below — the lead owns these whether or not delegation is allowed. |
+| Phase 4 review passes | Separate read-only reviewer for independent checks | The lead verifies evidence and owns the remaining checks. |
 | Final integration | lead session | The lead must own merge, validation, and final judgment. |
 
-**Phase 4 review is not one pass — it is a set.** Whether run inline (default) or via an authorized `explorer`, the lead must cover all of these every non-trivial build; do not skip a pass just because Codex lacks a dedicated agent file for it:
+Cover the following checks for every non-trivial build. Dispatch the independent reviewer even when review is the next required step.
 
 - **Adversarial audit (independent-auditor)** — read the diff against intent/goal/PRD/constitution; verdict `yay`/`nay`/`suggest_correction`/`look_again`. Advisory at chunk close, gating at build scope.
 - **Fact-check** — trace every rendered metric (%, $, score, count) to its source; flag absolute claims. *Blocking* when a rendered number is unverifiable.
 - **Mock-data scan** — production paths only; lorem/faker/hardcoded/`Math.random()`-in-display. *Blocking* when it renders to the user.
 - **Security review** — only when Assess flagged a risk-surface change (auth, network, persistence, secrets, external input); OWASP LLM/Agentic/Web top-10. *Blocking* on critical/high (feeds the exit gate).
 
-The first row's "read-only, does not block" applies to the adversarial-audit *critic* pass; the fact-check, mock-scan, and security passes CAN block and route to Iterate.
+Route blocking findings to repair and repeat the affected checks.
 
-## Permission Gate
+## Dispatch checks
 
 Before spawning any Codex subagent:
 
-1. Confirm user authorization is explicit in the current request or command flags.
-2. Confirm the task is not on the immediate critical path.
+1. Respect explicit solo requests, host limits, capacity and the original task scope.
+2. Require independence, distinct expertise or a shorter path to verified delivery.
 3. Confirm the subtask has a bounded write set or read-only question.
 4. Confirm the prompt includes a MECE ownership packet.
 
-If any condition fails, do the work locally.
+If a check fails, narrow the assignment or continue eligible work locally. Record any outstanding review.
 
 ## When Not To Delegate
 
@@ -45,7 +45,7 @@ If any condition fails, do the work locally.
 - Final integration or final report.
 - Destructive git operations.
 - Push/deploy confirmation.
-- A task whose result is required before the lead can make the next local move.
+- Routine tasks that block the next local step and need no independent judgment.
 - Files already owned by another active worker.
 - Cross-file architecture decisions that were not settled in the plan.
 
@@ -95,7 +95,7 @@ Use measured completed usage for the same model/agent when available; otherwise 
 ## Parallel Pattern
 
 1. Lead creates the plan and identifies parallel-safe groups.
-2. Lead spawns only independent sidecar work.
+2. Lead dispatches required reviewers and useful independent tasks.
 3. Lead continues non-overlapping local work while workers run.
 4. Lead waits only when blocked on a worker result.
 5. Lead reviews changed files and integrates deliberately.

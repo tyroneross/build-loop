@@ -26,6 +26,18 @@ def profile(lines):
     hosts = set()
     usage = {}
     codex_snapshot = {}
+
+    def skip_call(*key):
+        if any(isinstance(part, (dict, list)) for part in key):
+            measures["malformed"] += 1
+            return True
+        if key[-1] is None or key[-1] == "":
+            return False
+        if key in seen:
+            return True
+        seen.add(key)
+        return False
+
     for line in lines:
         try:
             row = json.loads(line)
@@ -69,11 +81,8 @@ def profile(lines):
             if not isinstance(step, dict) or step.get("state") != "DONE":
                 continue
             host = "antigravity"
-            key = (host, step.get("conversation_id"), step.get("step_index"))
-            if key[-1] is not None:
-                if key in seen:
-                    continue
-                seen.add(key)
+            if skip_call(host, step.get("conversation_id"), step.get("step_index")):
+                continue
             if step.get("step_type") == "agent_response":
                 measures["response_steps"] += 1
             if step.get("step_type") == "tool":
@@ -84,19 +93,15 @@ def profile(lines):
             blocks = row["message"].get("content")
             for block in blocks if isinstance(blocks, list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
-                    key = (host, block.get("id"))
-                    if key[-1] and key in seen:
+                    if skip_call(host, block.get("id")):
                         continue
-                    seen.add(key)
                     calls.append((block.get("name"), block.get("input")))
         elif row.get("type") == "response_item" and isinstance(row.get("payload"), dict):
             host = "codex"
             item = row["payload"]
-            if item.get("type") in {"custom_tool_call", "function_call"}:
-                key = (host, item.get("call_id"))
-                if key[-1] and key in seen:
+            if item.get("type") in ("custom_tool_call", "function_call"):
+                if skip_call(host, item.get("call_id")):
                     continue
-                seen.add(key)
                 args = item.get("arguments", item.get("input"))
                 if isinstance(args, str) and item.get("name") == "exec_command":
                     try:
@@ -126,7 +131,11 @@ def profile(lines):
                 command = args.get("command") or args.get("CommandLine") or args.get("cmd")
                 if not isinstance(command, str):
                     continue
-                digest = hashlib.sha256(command.encode()).digest()
+                try:
+                    digest = hashlib.sha256(command.encode()).digest()
+                except UnicodeEncodeError:
+                    measures["malformed"] += 1
+                    continue
                 if digest in fingerprints:
                     measures["repeated_shell_text"] += 1
                 fingerprints.add(digest)

@@ -51,6 +51,21 @@ def _justification_block() -> str:
 
 
 class CommandSurfaceTests(unittest.TestCase):
+    def test_automatic_delegation_preserves_scope_and_independence(self):
+        refs = REPO_ROOT / "skills/build-loop/references"
+        for path in (REPO_ROOT / "AGENTS.md", REPO_ROOT / "CLAUDE.md",
+                     REPO_ROOT / "codex-skills/build-loop/SKILL.md",
+                     refs.parent / "SKILL.md", refs / "workflow-selection.md",
+                     refs / "codex-subagents.md"):
+            with self.subTest(path=path):
+                text = path.read_text()
+                self.assertIn("Automatically delegate required independent reviews", text)
+                self.assertIn("explicit solo requests and host restrictions", text)
+                self.assertNotIn("only under explicit `--parallel`", text)
+        self.assertIn("Never count inline review as independent", (refs / "codex-subagents.md").read_text())
+        self.assertIn("Automatic delegation", (refs / "phase-2-plan.md").read_text())
+        self.assertIn("Automatically delegate", (refs / "phase-3-execute.md").read_text())
+
     def test_lightweight_review_is_opt_in_and_shared(self):
         guide = REPO_ROOT / "skills/build-loop/references/lightweight-review.md"
         for entry, prefix in (("commands/run.md", "${CLAUDE_PLUGIN_ROOT}/"),
