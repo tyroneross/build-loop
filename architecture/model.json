@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "77ad87d660c694e52e5993d1d60b39a9d8831d9a194efc8476672089ff41cf24"
+    "content_sha256": "f4ba30932ee8f6067505abab2517534fce67fc1045a1e4bf43bf6a7fe3e832bc"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1447,6 +1447,7 @@
       "scripts/memory_rank_eval.py": "Grade recall ordering: current recency-sort vs relevance rank.",
       "scripts/memory_receipt_report.py": "memory_receipt_report.py — is the memory receipt safe to enforce yet?",
       "scripts/memory_reconcile.py": "Join memory retrievals to the file opens that followed them.",
+      "scripts/memory_save.py": "Commit every memory record that was written but not committed.",
       "scripts/memory_staleness_check.py": "",
       "scripts/memory_store_stats.py": "One re-runnable command for every headline figure about the memory store.",
       "scripts/memory_telemetry.py": "Memory-read / memory-write telemetry writer.",
