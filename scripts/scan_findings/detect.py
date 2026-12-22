@@ -204,14 +204,15 @@ def _has_distinct_severity_pair(title: str) -> bool:
     return False
 
 
-def junk_title_reason(title: str) -> str | None:
+def junk_title_reason(title: str, full_text: str | None = None) -> str | None:
     """Return a short reason string if ``title`` is sweep noise, else None.
 
     ``"severity-enum-template"`` — the title is a severity-rubric/enum fragment
     (e.g. "high, medium, or low", "high|medium|low). See ... schema",
     "/ High / Medium / Low", "to Critical") rather than a stated finding.
     ``"too-short"`` — fewer than ``MIN_TITLE_WORDS`` whitespace-separated words
-    (e.g. "coordination:ack", "role:lead").
+    (e.g. "coordination:ack", "role:lead"). Counted on ``full_text`` when given,
+    so a long path that fills the truncated title does not hide the words after it.
     """
     t = (title or "").strip()
     if not t:
@@ -222,7 +223,7 @@ def junk_title_reason(title: str) -> str | None:
         or _has_distinct_severity_pair(t)
     ):
         return "severity-enum-template"
-    if len(t.split()) < MIN_TITLE_WORDS:
+    if len((full_text or t).split()) < MIN_TITLE_WORDS:
         return "too-short"
     return None
 
@@ -279,12 +280,16 @@ def _finding_hash(core: str) -> str:
     return hashlib.sha1(core.encode("utf-8")).hexdigest()[:16]
 
 
-def _clean_title(clause: str) -> str:
-    """A backlog-ready one-line title from a finding clause."""
+def _clean_text(clause: str) -> str:
+    """``clause`` as one markup-free line, untruncated."""
     t = re.sub(r"[*_`]+", "", clause or "").strip()
     t = re.sub(r"\s+", " ", t)
-    t = t.strip(" .;,:-–—")
-    return t[:160]
+    return t.strip(" .;,:-–—")
+
+
+def _clean_title(clause: str) -> str:
+    """A backlog-ready one-line title from a finding clause."""
+    return _clean_text(clause)[:160]
 
 
 @dataclass
@@ -371,7 +376,7 @@ def _iter_json_values(text: str) -> Iterable[Any]:
 def _findings_from_json_value(value: Any) -> list[tuple[str | None, str, str, str]]:
     """Return (severity|None, title, evidence, cited) tuples from a parsed JSON
     value that looks like a findings payload. Empty list if it isn't one.
-    ``cited`` is the raw title plus any file field, one per line."""
+    ``cited`` is any file field, one per line."""
     items: list[dict] = []
     if isinstance(value, dict):
         f = value.get("findings")
@@ -410,7 +415,7 @@ def _findings_from_json_value(value: Any) -> list[tuple[str | None, str, str, st
             src[k] for src in (it, nested if isinstance(nested, dict) else {})
             for k in _FILE_FIELDS if isinstance(src.get(k), str)
         ]
-        out.append((sev, title or evidence, evidence or title, "\n".join([title, *files])))
+        out.append((sev, title or evidence, evidence or title, "\n".join(files)))
     return out
 
 
@@ -612,7 +617,7 @@ def _candidates_from_block(text: str, source_kind: str, agent: str) -> list[Find
             if sev is None and unattributed_tool_output:
                 continue
             clean = _clean_title(title)
-            if junk_title_reason(clean) is not None:
+            if junk_title_reason(clean, _clean_text(title)) is not None:
                 continue
             out.append(FindingCandidate(
                 severity=sev,
@@ -621,14 +626,14 @@ def _candidates_from_block(text: str, source_kind: str, agent: str) -> list[Find
                 route="backlog" if sev else "review",
                 source_kind="structured_json",
                 agent=agent,
-                extras={"cited": cited},
+                extras={"cited": cited, "full_title": title},
             ))
 
     # Prose findings.
     for sev, title, evidence in _prose_findings_from_text(text):
         if sev is None and unattributed_tool_output:
             continue
-        if junk_title_reason(title) is not None:
+        if junk_title_reason(title, _clean_text(evidence)) is not None:
             continue
         out.append(FindingCandidate(
             severity=sev,

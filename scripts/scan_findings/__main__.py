@@ -18,8 +18,8 @@ stable ``finding-hash`` carried in each item's ``provenance.ref`` and on the
 normalized title.
 
 A finding whose absolute paths all belong to OTHER git repositories is not filed
-here: it is skipped, counted, and reported with its owning repo (see
-``_other_repos_cited``).
+here: it is skipped, counted, and recorded in full, once, in the session repo's
+``.build-loop/skipped-findings/records.jsonl`` (see ``record_skipped``).
 
 Hook contract — never fails the session:
   - any error logs and exits 0 (unless --strict, for CI)
@@ -209,13 +209,17 @@ def _read_frontmatter(text: str) -> dict[str, Any]:
 # An absolute (or ``~/``) path start; a "/" inside a relative path never matches.
 _ABS_PATH_START_RE = re.compile(r"(?<![\w./~-])~?/")
 _PATH_TOKEN_END_RE = re.compile(r"[\s'\"`,;:)\]>]")
+_LINE_SUFFIX_RE = re.compile(r":\d+")
 _WORKTREES_SUFFIX = ".worktrees"
 _MAX_CITED_CHARS = 4000
+SKIPPED_RECORD = Path("skipped-findings") / "records.jsonl"
 
 
-def _deepest_existing_dir(text: str) -> Path:
-    """Walk the path at the start of ``text`` as far as it exists on disk, so a
-    deleted file, a ``:line`` suffix, or trailing prose still yields its repo."""
+def _split_cited_path(text: str) -> tuple[Path, str]:
+    """Return (deepest existing directory, path as written) for the path at the
+    start of ``text``. Walking only as far as the disk goes means a deleted file,
+    a ``:line`` suffix, or trailing prose still yields its repo."""
+    used = text.index("/") + 1  # chars of ``text`` known to belong to the path
     cur = os.path.expanduser("~") if text.startswith("~") else "/"
     for part in text.split("/")[1:]:
         # The whole component first: directory names may contain spaces.
@@ -228,7 +232,11 @@ def _deepest_existing_dir(text: str) -> Path:
             break
         if name != part:
             break  # the path ended inside this component
-    return Path(cur).resolve()
+        used += len(part) + 1
+    end = _PATH_TOKEN_END_RE.search(text, min(used, len(text)))
+    stop = end.start() if end else len(text)
+    line = _LINE_SUFFIX_RE.match(text, stop)
+    return Path(cur).resolve(), text[:line.end() if line else stop].rstrip(".")
 
 
 @lru_cache(maxsize=None)
@@ -251,20 +259,65 @@ def _owning_repo(directory: Path) -> Path | None:
     return None
 
 
-def _other_repos_cited(cand: FindingCandidate, session_repo: Path | None) -> list[str]:
-    """Repos owning the absolute paths ``cand`` cites, or [] when it belongs here.
+def _other_repos_cited(cand: FindingCandidate, session_repo: Path | None) -> dict[str, str]:
+    """Map each cited absolute path to its owning repo; {} when it belongs here.
 
-    [] (file as usual) when the session is not in a git repo, no cited path
+    {} (file as usual) when the session is not in a git repo, no cited path
     resolves to a repo, or any cited path belongs to the session's own repo."""
     if session_repo is None:
-        return []
-    # Title last: _clean_title strips "_" from paths.
-    text = "\n".join([cand.extras.get("cited", ""), cand.evidence, cand.title])[:_MAX_CITED_CHARS]
-    owners = {
-        _owning_repo(_deepest_existing_dir(line[m.start():]))
-        for line in text.splitlines() for m in _ABS_PATH_START_RE.finditer(line)
-    } - {None}
-    return [] if session_repo in owners else sorted(str(o) for o in owners)
+        return {}
+    # Raw texts, not cand.title: _clean_title strips "_" from paths.
+    text = "\n".join([
+        cand.extras.get("cited", ""), cand.extras.get("full_title", ""), cand.evidence,
+    ])[:_MAX_CITED_CHARS]
+    owners: dict[str, str] = {}
+    for line in text.splitlines():
+        for m in _ABS_PATH_START_RE.finditer(line):
+            directory, cited = _split_cited_path(line[m.start():])
+            owner = _owning_repo(directory)
+            if owner == session_repo:
+                return {}
+            if owner is not None:
+                owners[cited] = str(owner)
+    return owners
+
+
+def _skipped_path(workdir: Path, session_repo: Path) -> Path:
+    """The primary checkout's record, so removing a linked worktree keeps it."""
+    base = session_repo if (session_repo / ".git").exists() else workdir
+    return base / ".build-loop" / SKIPPED_RECORD
+
+
+def record_skipped(path: Path, records: list[dict[str, Any]]) -> int:
+    """Append the ``records`` not already in ``path``; return how many were new.
+
+    Raises OSError when they cannot be stored. The sweep lock is per workdir and
+    linked worktrees share this file, so it is also locked while read + appended."""
+    def key(r: dict[str, Any]) -> tuple[Any, ...]:
+        return (r.get("finding_hash"), *(r.get("cited_paths") or []))
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Self-ignoring: not every repo ignores .build-loop/, and records quote paths.
+    (path.parent / ".gitignore").write_text("*\n", encoding="utf-8")
+    with path.open("a+b") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        fh.seek(0)
+        existing = fh.read()
+        seen = set()
+        for raw in existing.splitlines():
+            try:
+                seen.add(key(json.loads(raw)))
+            except (ValueError, AttributeError, TypeError):
+                continue  # a torn or foreign line never blocks new records
+        new = []
+        for r in records:
+            if key(r) not in seen:
+                seen.add(key(r))
+                new.append(json.dumps(r, ensure_ascii=False))
+        if new:
+            lead = "\n" if existing and not existing.endswith(b"\n") else ""
+            fh.write((lead + "\n".join(new) + "\n").encode("utf-8", "replace"))
+    return len(new)
 
 
 # ---------------------------------------------------------------------------
@@ -411,6 +464,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "each other.")
     ap.add_argument("--log-file", default=None)
     ap.add_argument("--today", default=None, help="Forwarded to backlog.py (deterministic tests).")
+    ap.add_argument("--session-id", default="", help="Recorded with skipped findings.")
+    ap.add_argument("--source-transcript", default="",
+                    help="Original transcript when --transcript is a normalized copy.")
     ap.add_argument("--print-json", action="store_true")
     ap.add_argument("--strict", action="store_true", help="Exit non-zero on error (CI only).")
     return ap.parse_args(argv)
@@ -486,7 +542,7 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
         log("no findings detected")
         if args.print_json:
             print(json.dumps({"candidates": [], "backlog": [], "review": [], "skipped_dup": 0,
-                              "skipped_other_repo": []}, indent=2))
+                              "skipped_other_repo": [], "skip_record_failed": []}, indent=2))
         return 0
 
     existing_hashes, existing_titles = _existing_keys(workdir)
@@ -508,10 +564,16 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
         owners = _other_repos_cited(cand, session_repo)
         if owners:
             skipped_other_repo.append({
-                "title": cand.title,
-                "finding_hash": cand.finding_hash,
+                "title": cand.extras.get("full_title") or cand.evidence,
+                "text": cand.evidence,
+                "cited_paths": sorted(owners),
+                "owning_repos": sorted(set(owners.values())),
                 "severity": cand.severity,
-                "owning_repos": owners,
+                "agent": cand.agent,
+                "finding_hash": cand.finding_hash,
+                "session_id": args.session_id,
+                "transcript": args.source_transcript or args.transcript,
+                "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             })
             continue
         norm_title = _normalize_core(cand.title)
@@ -542,9 +604,23 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
                 if norm_title:
                     seen_titles.add(norm_title)
 
+    skip_record_failed: list[dict[str, Any]] = []
+    if skipped_other_repo and session_repo is not None:
+        record_path = _skipped_path(workdir, session_repo)
+        try:
+            new = record_skipped(record_path, skipped_other_repo)
+            log(f"skipped findings: {new} new record(s) in {record_path}")
+        except OSError as e:
+            # Not safely skipped: keep the full text in the log; the next sweep retries.
+            skip_record_failed, skipped_other_repo = skipped_other_repo, []
+            for rec in skip_record_failed:
+                log(f"ERROR skipped finding NOT RECORDED in {record_path} ({e}): "
+                    f"{json.dumps(rec, ensure_ascii=False)}")
+
     log(f"done — detected={len(candidates)} backlog={len(backlog_written)} "
         f"review={len(review_written)} skipped_dup={skipped_dup} "
-        f"skipped_other_repo={len(skipped_other_repo)}")
+        f"skipped_other_repo={len(skipped_other_repo)} "
+        f"skip_record_failed={len(skip_record_failed)}")
     by_owner = Counter(", ".join(s["owning_repos"]) for s in skipped_other_repo)
     for owner, count in sorted(by_owner.items()):
         log(f"not filed in {workdir}: {count} finding(s) name files in {owner}")
@@ -556,8 +632,9 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
             "review": review_written,
             "skipped_dup": skipped_dup,
             "skipped_other_repo": skipped_other_repo,
+            "skip_record_failed": skip_record_failed,
         }, indent=2))
-    return 0
+    return 1 if skip_record_failed and args.strict else 0
 
 
 if __name__ == "__main__":

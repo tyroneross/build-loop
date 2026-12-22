@@ -102,9 +102,12 @@ claim is exactly the shape of rubric noise, not a pinpointed defect.
 ### Repo routing
 
 The sweep files into the session's own repo only. When every absolute path a
-finding cites belongs to another git repo, the finding is skipped, counted, and
-reported with its owning repo (`skipped_other_repo` in the log line and in
-`--print-json`). It is never written to the other repo: this is a background
+finding cites belongs to another git repo, the finding is skipped, counted
+(`skipped_other_repo` in the log line and in `--print-json`), and recorded once
+in full in the session repo's primary checkout, `.build-loop/skipped-findings/records.jsonl`
+(text, cited paths, owning repo, severity, session, time). If that write fails,
+the full finding goes to the log as `NOT RECORDED`, counts as
+`skip_record_failed`, and is retried on the next sweep. It is never written to the other repo: this is a background
 writer, and work for another repo goes to the Operations Center queue
 (`references/keep-going-policy.md`). Linked worktrees and symlinked names count
 as their primary repo. A finding that also cites the session repo, cites only
@@ -140,7 +143,7 @@ PYTHONPATH=scripts python3 -m scan_findings \
   --workdir "$PWD" --transcript "$CLAUDE_TRANSCRIPT_PATH" --print-json
 ```
 
-`--print-json` reports `{candidates, backlog, review, skipped_dup, skipped_other_repo}`. After a
+`--print-json` reports `{candidates, backlog, review, skipped_dup, skipped_other_repo, skip_record_failed}`. After a
 sweep, `python3 scripts/backlog.py sync --repo .` refreshes the INDEX and mirrors
 the new items into `build-loop-memory/projects/<slug>/backlog/`.
 

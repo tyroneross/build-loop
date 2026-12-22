@@ -5,8 +5,10 @@ session repo's backlog or review queue; it is counted and reported instead."""
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -169,3 +171,88 @@ def test_workdir_outside_git_keeps_current_behavior(repos, tmp_path, capsys):
     plain.mkdir()
     out = _sweep(plain, [f"HIGH: token leak in {repos[1]}/src/hook_health.rs:3"], tmp_path, capsys)
     assert len(out["backlog"]) == 1 and out["skipped_other_repo"] == []
+
+
+# --- the live Stop-hook path: stdout is discarded, so the record must survive ---
+
+_HOOK = _SCRIPTS_DIR.parent / "hooks" / "stop-transcript-sweep.sh"
+
+
+def _stop_hook(cwd: Path, lines: list[str], tmp_path: Path, session_id: str = "sess-1") -> str:
+    """Run the shipped Stop hook on a fixture transcript; return its sweep log."""
+    transcript = tmp_path / f"{session_id}.jsonl"
+    transcript.write_text(json.dumps({"type": "assistant", "message": {
+        "role": "assistant", "content": [{"type": "text", "text": "\n".join(lines)}],
+    }}) + "\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "GIT_"))}
+    env |= {"HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state")}
+    log = tmp_path / "state" / "build-loop" / "findings-scan.log"
+    before = log.read_text(encoding="utf-8") if log.exists() else ""
+    proc = subprocess.run(
+        ["bash", str(_HOOK), "findings"], env=env, cwd=cwd, capture_output=True, text=True,
+        input=json.dumps({"session_id": session_id, "transcript_path": str(transcript), "cwd": str(cwd)}),
+    )
+    assert proc.returncode == 0 and proc.stdout == "{}"
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        new = log.read_text(encoding="utf-8")[len(before):] if log.exists() else ""
+        if "] done " in new or "no findings detected" in new:
+            time.sleep(0.2)  # per-owner lines follow the summary line
+            return log.read_text(encoding="utf-8")[len(before):]
+        time.sleep(0.05)
+    raise AssertionError(f"sweep did not finish: {new!r}")
+
+
+def _records(repo: Path) -> list[dict]:
+    f = repo / ".build-loop" / "skipped-findings" / "records.jsonl"
+    return [json.loads(ln) for ln in f.read_text(encoding="utf-8").splitlines()] if f.exists() else []
+
+
+def test_hook_records_the_full_skipped_finding_once(repos, tmp_path):
+    session, other = repos
+    # No .gitignore here: many repos do not ignore .build-loop/ themselves.
+    text = f"token leak in {other}/src/hook_health.rs:19 " + "because the value is logged " * 12 + "END"
+    log = _stop_hook(session, [f"HIGH: {text}"], tmp_path)
+    assert "skipped_other_repo=1" in log
+    [rec] = _records(session)
+    assert rec["title"] == rec["text"] == text
+    assert rec["cited_paths"] == [f"{other}/src/hook_health.rs:19"]
+    assert rec["owning_repos"] == [str(other.resolve())]
+    assert (rec["severity"], rec["session_id"]) == ("high", "sess-1")
+    assert rec["transcript"].endswith("sess-1.jsonl") and rec["recorded_at"]
+    assert _filed(session) == [] and not (other / ".build-loop").exists()
+    subprocess.run(["git", "-C", str(session), "check-ignore", "-q",
+                    ".build-loop/skipped-findings/records.jsonl"], check=True)
+    # Later sweeps, same or different session: counted again, recorded once.
+    for sid in ("sess-1", "sess-2"):
+        assert "skipped_other_repo=1" in _stop_hook(session, [f"HIGH: {text}"], tmp_path, sid)
+    assert len(_records(session)) == 1
+
+
+def test_hook_record_failure_is_logged_and_not_counted_as_skipped(repos, tmp_path):
+    session, other = repos
+    target = session / ".build-loop" / "skipped-findings" / "records.jsonl"
+    target.mkdir(parents=True)  # unwritable: a directory sits at the record path
+    text = f"token leak in {other}/src/hook_health.rs:19"
+    log = _stop_hook(session, [f"HIGH: {text}"], tmp_path)
+    assert "skipped_other_repo=0 skip_record_failed=1" in log
+    assert "NOT RECORDED" in log and text in log
+    target.rmdir()
+    assert "skip_record_failed=0" in _stop_hook(session, [f"HIGH: {text}"], tmp_path)
+    assert len(_records(session)) == 1  # the next sweep recovers it
+
+
+def test_hook_worktree_session_records_in_the_primary_repo(repos, tmp_path):
+    session, other = repos
+    wt = tmp_path / "swt"
+    _git(session, "worktree", "add", "-q", str(wt))
+    _stop_hook(wt, [f"HIGH: token leak in {other}/src/hook_health.rs:19"], tmp_path)
+    assert len(_records(session)) == 1 and _records(wt) == []
+
+
+def test_hook_long_path_finding_is_not_dropped_as_too_short(repos, tmp_path):
+    session, _ = repos
+    path = "src/" + "long_directory_name/" * 10 + "hook_health.rs:19"
+    log = _stop_hook(session, [f"HIGH: {path} leaks the token"], tmp_path)
+    assert "detected=1 backlog=1" in log
+    assert len(_filed(session)) == 1
