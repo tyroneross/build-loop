@@ -337,6 +337,8 @@ class FindingCandidate:
 # ---------------------------------------------------------------------------
 
 _TITLE_FIELDS = ("title", "message", "issue", "description", "name", "finding", "summary", "claim_text")
+# Where a structured finding names its file (top level or inside ``evidence``).
+_FILE_FIELDS = ("file", "path", "file_path")
 _EVIDENCE_FIELDS = ("evidence", "snippet", "observed", "detail", "details", "proof")
 
 
@@ -366,9 +368,10 @@ def _iter_json_values(text: str) -> Iterable[Any]:
         i += 1
 
 
-def _findings_from_json_value(value: Any) -> list[tuple[str | None, str, str]]:
-    """Return (severity|None, title, evidence) tuples from a parsed JSON value
-    that looks like a findings payload. Empty list if it isn't one."""
+def _findings_from_json_value(value: Any) -> list[tuple[str | None, str, str, str]]:
+    """Return (severity|None, title, evidence, cited) tuples from a parsed JSON
+    value that looks like a findings payload. Empty list if it isn't one.
+    ``cited`` is the raw title plus any file field, one per line."""
     items: list[dict] = []
     if isinstance(value, dict):
         f = value.get("findings")
@@ -379,7 +382,7 @@ def _findings_from_json_value(value: Any) -> list[tuple[str | None, str, str]]:
     elif isinstance(value, list):
         items = [x for x in value if isinstance(x, dict) and "severity" in x]
 
-    out: list[tuple[str | None, str, str]] = []
+    out: list[tuple[str | None, str, str, str]] = []
     for it in items:
         sev = normalize_severity(it.get("severity"))
         title = ""
@@ -402,7 +405,12 @@ def _findings_from_json_value(value: Any) -> list[tuple[str | None, str, str]]:
                     break
         if not title and not evidence:
             continue
-        out.append((sev, title or evidence, evidence or title))
+        nested = it.get("evidence")
+        files = [
+            src[k] for src in (it, nested if isinstance(nested, dict) else {})
+            for k in _FILE_FIELDS if isinstance(src.get(k), str)
+        ]
+        out.append((sev, title or evidence, evidence or title, "\n".join([title, *files])))
     return out
 
 
@@ -600,7 +608,7 @@ def _candidates_from_block(text: str, source_kind: str, agent: str) -> list[Find
 
     # Structured JSON payloads (highest precision).
     for value in _iter_json_values(text):
-        for sev, title, evidence in _findings_from_json_value(value):
+        for sev, title, evidence, cited in _findings_from_json_value(value):
             if sev is None and unattributed_tool_output:
                 continue
             clean = _clean_title(title)
@@ -613,6 +621,7 @@ def _candidates_from_block(text: str, source_kind: str, agent: str) -> list[Find
                 route="backlog" if sev else "review",
                 source_kind="structured_json",
                 agent=agent,
+                extras={"cited": cited},
             ))
 
     # Prose findings.

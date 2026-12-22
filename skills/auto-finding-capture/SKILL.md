@@ -99,6 +99,18 @@ or a file path with an extension) in the title or evidence to keep its P0
 priority; without one it is downgraded to P1 — an unlocatable "critical"
 claim is exactly the shape of rubric noise, not a pinpointed defect.
 
+### Repo routing
+
+The sweep files into the session's own repo only. When every absolute path a
+finding cites belongs to another git repo, the finding is skipped, counted, and
+reported with its owning repo (`skipped_other_repo` in the log line and in
+`--print-json`). It is never written to the other repo: this is a background
+writer, and work for another repo goes to the Operations Center queue
+(`references/keep-going-policy.md`). Linked worktrees and symlinked names count
+as their primary repo. A finding that also cites the session repo, cites only
+relative paths, or cites paths in no known repo is filed as usual, as is
+everything from a session outside any git repo.
+
 ### Dedup (idempotent)
 
 Each finding carries a stable `finding-hash` = sha1 of its severity-stripped
@@ -128,7 +140,7 @@ PYTHONPATH=scripts python3 -m scan_findings \
   --workdir "$PWD" --transcript "$CLAUDE_TRANSCRIPT_PATH" --print-json
 ```
 
-`--print-json` reports `{candidates, backlog, review, skipped_dup}`. After a
+`--print-json` reports `{candidates, backlog, review, skipped_dup, skipped_other_repo}`. After a
 sweep, `python3 scripts/backlog.py sync --repo .` refreshes the INDEX and mirrors
 the new items into `build-loop-memory/projects/<slug>/backlog/`.
 

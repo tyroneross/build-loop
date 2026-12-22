@@ -17,6 +17,10 @@ item, or an existing review proposal) is never re-created — dedup is keyed on 
 stable ``finding-hash`` carried in each item's ``provenance.ref`` and on the
 normalized title.
 
+A finding whose absolute paths all belong to OTHER git repositories is not filed
+here: it is skipped, counted, and reported with its owning repo (see
+``_other_repos_cited``).
+
 Hook contract — never fails the session:
   - any error logs and exits 0 (unless --strict, for CI)
   - ``.build-loop/.no-capture`` (per-session opt-out) -> clean exit 0
@@ -36,11 +40,14 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +56,7 @@ _SCRIPTS_DIR = HERE.parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from _paths import _canonical_repo_root  # noqa: E402
 from scan_findings.detect import (  # noqa: E402
     FindingCandidate,
     _normalize_core,
@@ -192,6 +200,71 @@ def _read_frontmatter(text: str) -> dict[str, Any]:
         k, v = ln.split(":", 1)
         out[k.strip()] = v.strip().strip("'\"")
     return out
+
+
+# ---------------------------------------------------------------------------
+# repo routing — a finding about another repository is not this repo's work
+# ---------------------------------------------------------------------------
+
+# An absolute (or ``~/``) path start; a "/" inside a relative path never matches.
+_ABS_PATH_START_RE = re.compile(r"(?<![\w./~-])~?/")
+_PATH_TOKEN_END_RE = re.compile(r"[\s'\"`,;:)\]>]")
+_WORKTREES_SUFFIX = ".worktrees"
+_MAX_CITED_CHARS = 4000
+
+
+def _deepest_existing_dir(text: str) -> Path:
+    """Walk the path at the start of ``text`` as far as it exists on disk, so a
+    deleted file, a ``:line`` suffix, or trailing prose still yields its repo."""
+    cur = os.path.expanduser("~") if text.startswith("~") else "/"
+    for part in text.split("/")[1:]:
+        # The whole component first: directory names may contain spaces.
+        token = _PATH_TOKEN_END_RE.split(part, maxsplit=1)[0].rstrip(".")
+        for name in (part, token, token.removesuffix(_WORKTREES_SUFFIX)):
+            if os.path.isdir(os.path.join(cur, name)):
+                cur = os.path.join(cur, name)
+                break
+        else:
+            break
+        if name != part:
+            break  # the path ended inside this component
+    return Path(cur).resolve()
+
+
+@lru_cache(maxsize=None)
+def _owning_repo(directory: Path) -> Path | None:
+    """Primary checkout of the git repo containing ``directory``, else None.
+
+    A removed linked worktree resolves through its siblings: ``<repo>.worktrees/``
+    belongs to ``<repo>``, and ``<project>/worktrees/`` to ``<project>/repo``."""
+    for d in (directory, *directory.parents):
+        candidates = [d]
+        if d.name.endswith(_WORKTREES_SUFFIX):
+            candidates.append(d.parent / d.name.removesuffix(_WORKTREES_SUFFIX))
+        elif d.name == "worktrees":
+            candidates.append(d.parent / "repo")
+        for c in candidates:
+            if (c / ".git").exists():
+                root = _canonical_repo_root(c)
+                if root is not None:
+                    return root
+    return None
+
+
+def _other_repos_cited(cand: FindingCandidate, session_repo: Path | None) -> list[str]:
+    """Repos owning the absolute paths ``cand`` cites, or [] when it belongs here.
+
+    [] (file as usual) when the session is not in a git repo, no cited path
+    resolves to a repo, or any cited path belongs to the session's own repo."""
+    if session_repo is None:
+        return []
+    # Title last: _clean_title strips "_" from paths.
+    text = "\n".join([cand.extras.get("cited", ""), cand.evidence, cand.title])[:_MAX_CITED_CHARS]
+    owners = {
+        _owning_repo(_deepest_existing_dir(line[m.start():]))
+        for line in text.splitlines() for m in _ABS_PATH_START_RE.finditer(line)
+    } - {None}
+    return [] if session_repo in owners else sorted(str(o) for o in owners)
 
 
 # ---------------------------------------------------------------------------
@@ -412,7 +485,8 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
     if not candidates:
         log("no findings detected")
         if args.print_json:
-            print(json.dumps({"candidates": [], "backlog": [], "review": [], "skipped_dup": 0}, indent=2))
+            print(json.dumps({"candidates": [], "backlog": [], "review": [], "skipped_dup": 0,
+                              "skipped_other_repo": []}, indent=2))
         return 0
 
     existing_hashes, existing_titles = _existing_keys(workdir)
@@ -422,6 +496,8 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
     backlog_written: list[str] = []
     review_written: list[str] = []
     skipped_dup = 0
+    skipped_other_repo: list[dict[str, Any]] = []
+    session_repo = _owning_repo(workdir)
 
     for cand in candidates:
         remaining = budget_s - (time.monotonic() - start)
@@ -429,6 +505,15 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
             log(f"budget exceeded ({budget_s}s); bailing partial "
                 f"(backlog={len(backlog_written)} review={len(review_written)})")
             break
+        owners = _other_repos_cited(cand, session_repo)
+        if owners:
+            skipped_other_repo.append({
+                "title": cand.title,
+                "finding_hash": cand.finding_hash,
+                "severity": cand.severity,
+                "owning_repos": owners,
+            })
+            continue
         norm_title = _normalize_core(cand.title)
         if cand.finding_hash in seen_hashes or (norm_title and norm_title in seen_titles):
             skipped_dup += 1
@@ -458,7 +543,11 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
                     seen_titles.add(norm_title)
 
     log(f"done — detected={len(candidates)} backlog={len(backlog_written)} "
-        f"review={len(review_written)} skipped_dup={skipped_dup}")
+        f"review={len(review_written)} skipped_dup={skipped_dup} "
+        f"skipped_other_repo={len(skipped_other_repo)}")
+    by_owner = Counter(", ".join(s["owning_repos"]) for s in skipped_other_repo)
+    for owner, count in sorted(by_owner.items()):
+        log(f"not filed in {workdir}: {count} finding(s) name files in {owner}")
 
     if args.print_json:
         print(json.dumps({
@@ -466,6 +555,7 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
             "backlog": backlog_written,
             "review": review_written,
             "skipped_dup": skipped_dup,
+            "skipped_other_repo": skipped_other_repo,
         }, indent=2))
     return 0
 
