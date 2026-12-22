@@ -16,7 +16,7 @@ Format spec + drift gate: `architecture/README.md`.
 
 <!-- ARCH_COMPONENTS_START -->
 <!-- run: python3 scripts/architecture_diagram/generate.py -->
-**29 agents · 59 skills · 512 scripts · 9 hooks** (auto-discovered 77ad87d6)
+**29 agents · 59 skills · 513 scripts · 9 hooks** (auto-discovered f4ba3093)
 
 <details><summary>agents</summary>
 
@@ -358,6 +358,7 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/memory_rank_eval.py`
 - `scripts/memory_receipt_report.py`
 - `scripts/memory_reconcile.py`
+- `scripts/memory_save.py`
 - `scripts/memory_staleness_check.py`
 - `scripts/memory_store_stats.py`
 - `scripts/memory_telemetry.py`
