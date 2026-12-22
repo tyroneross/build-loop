@@ -4,10 +4,12 @@
 session repo's backlog or review queue; it is counted and reported instead."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -178,7 +180,8 @@ def test_workdir_outside_git_keeps_current_behavior(repos, tmp_path, capsys):
 _HOOK = _SCRIPTS_DIR.parent / "hooks" / "stop-transcript-sweep.sh"
 
 
-def _stop_hook(cwd: Path, lines: list[str], tmp_path: Path, session_id: str = "sess-1") -> str:
+def _stop_hook(cwd: Path, lines: list[str], tmp_path: Path, session_id: str = "sess-1",
+               path_env: str | None = None) -> str:
     """Run the shipped Stop hook on a fixture transcript; return its sweep log."""
     transcript = tmp_path / f"{session_id}.jsonl"
     transcript.write_text(json.dumps({"type": "assistant", "message": {
@@ -186,6 +189,8 @@ def _stop_hook(cwd: Path, lines: list[str], tmp_path: Path, session_id: str = "s
     }}) + "\n", encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "GIT_"))}
     env |= {"HOME": str(tmp_path / "home"), "XDG_STATE_HOME": str(tmp_path / "state")}
+    if path_env:
+        env["PATH"] = path_env
     log = tmp_path / "state" / "build-loop" / "findings-scan.log"
     before = log.read_text(encoding="utf-8") if log.exists() else ""
     proc = subprocess.run(
@@ -256,3 +261,128 @@ def test_hook_long_path_finding_is_not_dropped_as_too_short(repos, tmp_path):
     log = _stop_hook(session, [f"HIGH: {path} leaks the token"], tmp_path)
     assert "detected=1 backlog=1" in log
     assert len(_filed(session)) == 1
+
+
+# --- review follow-ups ------------------------------------------------------
+
+@pytest.mark.parametrize("tool_dir", [
+    "brew/bin", "py/lib/python3.14/site-packages/pkg", "home/.pyenv/shims", "web/node_modules/pkg",
+])
+def test_tool_install_paths_are_no_known_repo(repos, tmp_path, capsys, monkeypatch, tool_dir):
+    session, other = repos
+    monkeypatch.setattr(cli, "_TOOL_PREFIXES", (str(tmp_path / "brew"),), raising=False)
+    root = _repo(tmp_path / tool_dir.split("/")[0])  # the install root is itself a git repo
+    (tmp_path / tool_dir).mkdir(parents=True)
+    out = _sweep(session, [
+        f"HIGH: scripts/foo.py crashes under {tmp_path}/{tool_dir}/python3 on import",
+        f"HIGH: token leak in {other}/src/hook_health.rs seen from {tmp_path}/{tool_dir}/x.py",
+    ], tmp_path, capsys)
+    assert len(out["backlog"]) == 1
+    # A tool path beside another repo's file neither owns nor rescues the finding.
+    assert [s["owning_repos"] for s in out["skipped_other_repo"]] == [[str(other.resolve())]]
+    assert str(root) not in json.dumps(out["skipped_other_repo"][0]["owning_repos"])
+
+
+@pytest.mark.skipif(not Path("/opt/homebrew/.git").exists(), reason="no Homebrew git checkout")
+def test_real_homebrew_path_is_filed(repos, tmp_path, capsys):
+    out = _sweep(repos[0], [
+        "HIGH: scripts/foo.py crashes under /opt/homebrew/bin/python3 on import",
+    ], tmp_path, capsys)
+    assert len(out["backlog"]) == 1 and out["skipped_other_repo"] == []
+
+
+@pytest.mark.parametrize("suffix", ["src/hook_health.rs:3", "src/deleted/gone.rs:3"])
+@pytest.mark.parametrize("respell", [
+    lambda p: p.replace("session-repo", "SESSION-REPO"),
+    lambda p: p.replace("/private/", "/PRIVATE/", 1),
+])
+def test_own_repo_in_other_letter_case_is_filed(repos, tmp_path, capsys, respell, suffix):
+    session, _ = repos
+    spelled = respell(str(session))
+    if spelled == str(session) or not os.path.isdir(spelled):
+        pytest.skip("case-sensitive filesystem or no /private prefix")
+    out = _sweep(session, [f"HIGH: token leak in {spelled}/{suffix} right here"], tmp_path, capsys)
+    assert len(out["backlog"]) == 1 and out["skipped_other_repo"] == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read everything")
+@pytest.mark.parametrize("path_env", [None, "/usr/bin:/bin"], ids=["default-python", "system-python"])
+def test_hook_unreadable_directory_does_not_abort_the_sweep(repos, tmp_path, path_env):
+    """Path.exists() raises PermissionError here on Python < 3.14."""
+    session, other = repos
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        log = _stop_hook(session, [
+            f"HIGH: token leak in {other}/src/hook_health.rs:19",
+            f"HIGH: launchd plist under {locked}/Library leaks the token",
+            "HIGH: token leak in src/hook_health.rs:3",
+        ], tmp_path, path_env=path_env)
+    finally:
+        locked.chmod(0o700)
+    assert "detected=3 backlog=2" in log and "skipped_other_repo=1" in log
+    assert len(_records(session)) == 1
+
+
+def test_routing_error_files_that_finding_and_continues(repos, tmp_path, capsys, monkeypatch):
+    session, other = repos
+    real = cli._split_cited_path
+
+    def broken(text):
+        if "boom" in text:
+            raise RuntimeError("routing failed")
+        return real(text)
+
+    monkeypatch.setattr(cli, "_split_cited_path", broken)
+    out = _sweep(session, [
+        f"HIGH: token leak in {other}/src/hook_health.rs:19",
+        f"HIGH: token leak in {other}/boom/x.rs:1",
+        "HIGH: token leak in src/hook_health.rs:3",
+    ], tmp_path, capsys)
+    assert len(out["backlog"]) == 2 and len(out["skipped_other_repo"]) == 1
+    assert len(_records(session)) == 1
+    assert "routing failed" in (tmp_path / "sweep.log").read_text(encoding="utf-8")
+
+
+def test_git_runs_once_per_repository(repos, tmp_path, capsys, monkeypatch):
+    session, other = repos
+    calls = []
+    real = cli._canonical_repo_root
+    monkeypatch.setattr(cli, "_canonical_repo_root", lambda p: calls.append(p) or real(p))
+    for i in range(20):
+        (other / "d" / str(i)).mkdir(parents=True)
+    cited = ", ".join(f"{other}/d/{i}/f.rs" for i in range(20))
+    out = _sweep(session, [f"HIGH: schema drift across {cited}"], tmp_path, capsys)
+    assert len(out["skipped_other_repo"]) == 1
+    assert len(calls) == 2  # the session repo and the other repo
+
+
+def test_hook_session_id_starting_with_dashes(repos, tmp_path):
+    session, other = repos
+    _stop_hook(session, [f"HIGH: token leak in {other}/src/hook_health.rs:19"], tmp_path, "--strict")
+    assert [r["session_id"] for r in _records(session)] == ["--strict"]
+
+
+def test_held_record_lock_times_out_as_not_recorded(repos, tmp_path, capsys):
+    session, other = repos
+    record = session / ".build-loop" / "skipped-findings" / "records.jsonl"
+    record.parent.mkdir(parents=True)
+    holder = record.open("a+b")
+    fcntl.flock(holder, fcntl.LOCK_EX)
+    release = threading.Timer(6, lambda: fcntl.flock(holder, fcntl.LOCK_UN))
+    release.start()
+    try:
+        out = _sweep(session, [f"HIGH: token leak in {other}/src/hook_health.rs:19"], tmp_path, capsys)
+    finally:
+        release.cancel()
+        holder.close()
+    assert out["skipped_other_repo"] == [] and len(out["skip_record_failed"]) == 1
+    assert "NOT RECORDED" in (tmp_path / "sweep.log").read_text(encoding="utf-8")
+
+
+def test_superproject_finding_in_its_submodule_is_filed(repos, tmp_path, capsys):
+    session, other = repos
+    _git(session, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(other), "sub")
+    out = _sweep(session, [f"HIGH: token leak in {session}/sub/src/hook_health.rs:3"], tmp_path, capsys)
+    assert len(out["backlog"]) == 1 and out["skipped_other_repo"] == []

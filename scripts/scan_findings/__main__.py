@@ -213,6 +213,10 @@ _LINE_SUFFIX_RE = re.compile(r":\d+")
 _WORKTREES_SUFFIX = ".worktrees"
 _MAX_CITED_CHARS = 4000
 SKIPPED_RECORD = Path("skipped-findings") / "records.jsonl"
+RECORD_LOCK_TIMEOUT_S = 2.0
+# Installed tools are often git checkouts, but never the repo a finding is about.
+_TOOL_PREFIXES = ("/opt/homebrew", "/usr/local/Homebrew", "/home/linuxbrew/.linuxbrew")
+_TOOL_DIRS = {"site-packages", "node_modules", ".pyenv"}
 
 
 def _split_cited_path(text: str) -> tuple[Path, str]:
@@ -240,6 +244,12 @@ def _split_cited_path(text: str) -> tuple[Path, str]:
 
 
 @lru_cache(maxsize=None)
+def _checkout_root(checkout: Path) -> Path | None:
+    """``_canonical_repo_root``, cached so git runs once per checkout."""
+    return _canonical_repo_root(checkout)
+
+
+@lru_cache(maxsize=None)
 def _owning_repo(directory: Path) -> Path | None:
     """Primary checkout of the git repo containing ``directory``, else None.
 
@@ -252,18 +262,41 @@ def _owning_repo(directory: Path) -> Path | None:
         elif d.name == "worktrees":
             candidates.append(d.parent / "repo")
         for c in candidates:
-            if (c / ".git").exists():
-                root = _canonical_repo_root(c)
+            # os.path.exists: Path.exists() raises on unreadable dirs before 3.14.
+            if os.path.exists(c / ".git"):
+                root = _checkout_root(c)
                 if root is not None:
                     return root
     return None
+
+
+def _is_tool_path(path: str) -> bool:
+    return path.startswith(tuple(f"{p}/" for p in _TOOL_PREFIXES)) or not (
+        _TOOL_DIRS.isdisjoint(path.split("/"))
+    )
+
+
+def _belongs_to(owner: Path, session_repo: Path) -> bool:
+    """Same repo by file identity (letter case and aliases differ on macOS), or a
+    submodule of it (whose git dir lives in ``<super>/.git/modules``)."""
+    roots = [owner]
+    if ".git" in owner.parts:
+        roots.append(Path(*owner.parts[:owner.parts.index(".git")]))
+    for root in roots:
+        try:
+            if root == session_repo or os.path.samefile(root, session_repo):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _other_repos_cited(cand: FindingCandidate, session_repo: Path | None) -> dict[str, str]:
     """Map each cited absolute path to its owning repo; {} when it belongs here.
 
     {} (file as usual) when the session is not in a git repo, no cited path
-    resolves to a repo, or any cited path belongs to the session's own repo."""
+    resolves to a repo (installed tools never do), or any cited path belongs to
+    the session's own repo or its submodules."""
     if session_repo is None:
         return {}
     # Raw texts, not cand.title: _clean_title strips "_" from paths.
@@ -275,17 +308,31 @@ def _other_repos_cited(cand: FindingCandidate, session_repo: Path | None) -> dic
         for m in _ABS_PATH_START_RE.finditer(line):
             directory, cited = _split_cited_path(line[m.start():])
             owner = _owning_repo(directory)
-            if owner == session_repo:
+            if owner is None:
+                continue
+            if _belongs_to(owner, session_repo):
                 return {}
-            if owner is not None:
+            if not (_is_tool_path(cited) or _is_tool_path(f"{directory}/")):
                 owners[cited] = str(owner)
     return owners
 
 
 def _skipped_path(workdir: Path, session_repo: Path) -> Path:
     """The primary checkout's record, so removing a linked worktree keeps it."""
-    base = session_repo if (session_repo / ".git").exists() else workdir
+    base = session_repo if os.path.exists(session_repo / ".git") else workdir
     return base / ".build-loop" / SKIPPED_RECORD
+
+
+def _lock_record(fh: Any) -> None:
+    """Exclusive flock on the record; TimeoutError if a peer keeps holding it."""
+    deadline = time.monotonic() + RECORD_LOCK_TIMEOUT_S
+    while True:
+        try:
+            return fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"record lock held for over {RECORD_LOCK_TIMEOUT_S}s") from None
+            time.sleep(0.05)
 
 
 def record_skipped(path: Path, records: list[dict[str, Any]]) -> int:
@@ -300,7 +347,7 @@ def record_skipped(path: Path, records: list[dict[str, Any]]) -> int:
     # Self-ignoring: not every repo ignores .build-loop/, and records quote paths.
     (path.parent / ".gitignore").write_text("*\n", encoding="utf-8")
     with path.open("a+b") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+        _lock_record(fh)
         fh.seek(0)
         existing = fh.read()
         seen = set()
@@ -553,7 +600,11 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
     review_written: list[str] = []
     skipped_dup = 0
     skipped_other_repo: list[dict[str, Any]] = []
-    session_repo = _owning_repo(workdir)
+    try:
+        session_repo = _owning_repo(workdir)
+    except Exception as e:  # noqa: BLE001
+        log(f"repo routing disabled for this sweep ({e!r})")
+        session_repo = None
 
     for cand in candidates:
         remaining = budget_s - (time.monotonic() - start)
@@ -561,7 +612,12 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
             log(f"budget exceeded ({budget_s}s); bailing partial "
                 f"(backlog={len(backlog_written)} review={len(review_written)})")
             break
-        owners = _other_repos_cited(cand, session_repo)
+        try:
+            owners = _other_repos_cited(cand, session_repo)
+        except Exception as e:  # noqa: BLE001
+            # One unroutable finding must not lose the rest: file it as usual.
+            log(f"repo routing failed for {cand.title[:60]!r} ({e!r}); filing here")
+            owners = {}
         if owners:
             skipped_other_repo.append({
                 "title": cand.extras.get("full_title") or cand.evidence,

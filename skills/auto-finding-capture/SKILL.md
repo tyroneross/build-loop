@@ -110,9 +110,10 @@ the full finding goes to the log as `NOT RECORDED`, counts as
 `skip_record_failed`, and is retried on the next sweep. It is never written to the other repo: this is a background
 writer, and work for another repo goes to the Operations Center queue
 (`references/keep-going-policy.md`). Linked worktrees and symlinked names count
-as their primary repo. A finding that also cites the session repo, cites only
-relative paths, or cites paths in no known repo is filed as usual, as is
-everything from a session outside any git repo.
+as their primary repo. A finding that also cites the session repo or one of its
+submodules, cites only relative paths, or cites paths in no known repo is filed
+as usual, as is everything from a session outside any git repo. Installed tools
+(Homebrew, `site-packages`, `.pyenv`, `node_modules`) count as no known repo.
 
 ### Dedup (idempotent)
 
