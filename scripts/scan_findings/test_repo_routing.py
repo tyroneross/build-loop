@@ -7,6 +7,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -345,19 +346,6 @@ def test_routing_error_files_that_finding_and_continues(repos, tmp_path, capsys,
     assert "routing failed" in (tmp_path / "sweep.log").read_text(encoding="utf-8")
 
 
-def test_git_runs_once_per_repository(repos, tmp_path, capsys, monkeypatch):
-    session, other = repos
-    calls = []
-    real = cli._canonical_repo_root
-    monkeypatch.setattr(cli, "_canonical_repo_root", lambda p: calls.append(p) or real(p))
-    for i in range(20):
-        (other / "d" / str(i)).mkdir(parents=True)
-    cited = ", ".join(f"{other}/d/{i}/f.rs" for i in range(20))
-    out = _sweep(session, [f"HIGH: schema drift across {cited}"], tmp_path, capsys)
-    assert len(out["skipped_other_repo"]) == 1
-    assert len(calls) == 2  # the session repo and the other repo
-
-
 def test_hook_session_id_starting_with_dashes(repos, tmp_path):
     session, other = repos
     _stop_hook(session, [f"HIGH: token leak in {other}/src/hook_health.rs:19"], tmp_path, "--strict")
@@ -386,3 +374,91 @@ def test_superproject_finding_in_its_submodule_is_filed(repos, tmp_path, capsys)
     _git(session, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(other), "sub")
     out = _sweep(session, [f"HIGH: token leak in {session}/sub/src/hook_health.rs:3"], tmp_path, capsys)
     assert len(out["backlog"]) == 1 and out["skipped_other_repo"] == []
+
+
+def _json_finding(path: Path, severity: str = "high") -> str:
+    return json.dumps({"severity": severity, "title": "Token is logged in plain text",
+                       "evidence": "the token reaches the logger", "file": f"{path}:3"})
+
+
+@pytest.mark.parametrize("foreign_first", [True, False])
+def test_same_finding_in_both_repos_is_filed_and_recorded(repos, tmp_path, capsys, foreign_first):
+    """Only the file differs, so the two share a finding_hash."""
+    session, other = repos
+    blocks = [_json_finding(r / "src/hook_health.rs") for r in (other, session)]
+    out = _sweep(session, blocks if foreign_first else blocks[::-1], tmp_path, capsys)
+    assert len(out["backlog"]) == 1 and len(_filed(session)) == 1
+    assert [r["owning_repos"] for r in _records(session)] == [[str(other.resolve())]]
+
+
+def test_most_urgent_restatement_still_wins(repos, tmp_path, capsys):
+    session, _ = repos
+    path = session / "src/hook_health.rs"
+    out = _sweep(session, [_json_finding(path, "medium"), _json_finding(path)], tmp_path, capsys)
+    assert len(out["backlog"]) == 1
+    assert "priority: P1" in _filed(session)[0].read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("link", ["", ".gitignore", "records.jsonl"])
+def test_record_never_writes_through_a_symlink(repos, tmp_path, capsys, link):
+    session, other = repos
+    victim = other / "src" if not link else other / "src" / "hook_health.rs"
+    folder = session / ".build-loop" / "skipped-findings"
+    (folder if link else folder.parent).mkdir(parents=True)
+    (folder / link if link else folder).symlink_to(victim)
+    before = {p: p.read_bytes() for p in (other / "src").iterdir()}
+    out = _sweep(session, [f"HIGH: token hook leak {other}/src/hook_health.rs:19"], tmp_path, capsys)
+    assert {p: p.read_bytes() for p in (other / "src").iterdir()} == before
+    if link == ".gitignore":
+        assert len(_records(session)) == 1
+    else:
+        assert len(out["skip_record_failed"]) == 1
+
+
+def test_plain_folder_beside_a_checkout_is_not_that_repo(tmp_path, capsys):
+    """Only a REMOVED worktree borrows its sibling's identity; the session exists."""
+    checkout, other = _repo(tmp_path / "project" / "repo"), _repo(tmp_path / "other-repo")
+    notes = tmp_path / "project" / "worktrees" / "notes"
+    notes.mkdir(parents=True)
+    out = _sweep(notes, [f"HIGH: token hook leak {other}/src/hook_health.rs:19"], tmp_path, capsys)
+    assert not (checkout / ".build-loop").exists()
+    assert len(out["backlog"]) == 1 and len(_filed(notes)) == 1
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_ownership_needs_no_working_git(repos, tmp_path, capsys, monkeypatch, linked):
+    """Git may be missing, slow, or refuse a repo another user owns."""
+    session, other = repos
+    cited = other
+    if linked:
+        cited = tmp_path / "elsewhere"
+        _git(other, "worktree", "add", "-q", str(cited))
+    real = subprocess.run
+
+    def no_git(cmd, *a, **k):
+        if cmd[0] == "git":
+            raise FileNotFoundError("git")
+        return real(cmd, *a, **k)
+    monkeypatch.setattr(subprocess, "run", no_git)
+    out = _sweep(session, [f"HIGH: token hook leak {cited}/src/hook_health.rs:19"], tmp_path, capsys)
+    _assert_skipped(out, session, other)
+
+
+def test_own_installed_tool_does_not_claim_a_foreign_finding(repos, tmp_path, capsys):
+    session, other = repos
+    lib = session / "node_modules" / "lib"
+    lib.mkdir(parents=True)
+    out = _sweep(session, [
+        f"HIGH: token hook leak {other}/src/hook_health.rs:19 reached from {lib}/index.js",
+    ], tmp_path, capsys)
+    _assert_skipped(out, session, other)
+
+
+def test_pruned_worktree_still_names_its_repo(repos, tmp_path, capsys):
+    """The folder survives; git's record of it in ``.git/worktrees`` does not."""
+    session, other = repos
+    linked = tmp_path / "elsewhere"
+    _git(other, "worktree", "add", "-q", str(linked))
+    shutil.rmtree(other / ".git" / "worktrees")
+    out = _sweep(session, [f"HIGH: token hook leak {linked}/src/hook_health.rs:19"], tmp_path, capsys)
+    _assert_skipped(out, session, other)

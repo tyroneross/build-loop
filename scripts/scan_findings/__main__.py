@@ -56,9 +56,9 @@ _SCRIPTS_DIR = HERE.parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from _paths import _canonical_repo_root  # noqa: E402
 from scan_findings.detect import (  # noqa: E402
     FindingCandidate,
+    _dedup,
     _normalize_core,
     detect_findings,
 )
@@ -243,30 +243,47 @@ def _split_cited_path(text: str) -> tuple[Path, str]:
     return Path(cur).resolve(), text[:line.end() if line else stop].rstrip(".")
 
 
-@lru_cache(maxsize=None)
 def _checkout_root(checkout: Path) -> Path | None:
-    """``_canonical_repo_root``, cached so git runs once per checkout."""
-    return _canonical_repo_root(checkout)
+    """Primary checkout for a directory holding ``.git``, else None.
+
+    Reads the files git itself reads. Running git instead loses the owner when git
+    is missing, slow, or refuses a repo that belongs to another user."""
+    dot_git = checkout / ".git"
+    # os.path: Path.exists() and is_file() raise on unreadable dirs before 3.14.
+    if not os.path.isfile(dot_git):
+        return checkout.resolve() if os.path.exists(dot_git / "HEAD") else None
+    try:
+        target = dot_git.read_text(encoding="utf-8", errors="surrogateescape").strip()
+        if not target.startswith("gitdir:"):
+            return None
+        git_dir = checkout / target.removeprefix("gitdir:").strip()
+        try:  # a linked worktree points at the git dir it shares
+            shared = (git_dir / "commondir").read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            # A pruned worktree's is gone; a submodule has its own.
+            shared = "../.." if git_dir.parent.name == "worktrees" else "."
+        return (git_dir / shared).resolve().parent
+    except (OSError, RuntimeError, ValueError):
+        return checkout.resolve()  # unreadable, but still that checkout
 
 
 @lru_cache(maxsize=None)
-def _owning_repo(directory: Path) -> Path | None:
+def _owning_repo(directory: Path, removed_ok: bool = True) -> Path | None:
     """Primary checkout of the git repo containing ``directory``, else None.
 
-    A removed linked worktree resolves through its siblings: ``<repo>.worktrees/``
-    belongs to ``<repo>``, and ``<project>/worktrees/`` to ``<project>/repo``."""
+    With ``removed_ok``, a removed linked worktree resolves through its siblings:
+    ``<repo>.worktrees/`` belongs to ``<repo>``, ``<project>/worktrees/`` to
+    ``<project>/repo``."""
     for d in (directory, *directory.parents):
         candidates = [d]
-        if d.name.endswith(_WORKTREES_SUFFIX):
+        if removed_ok and d.name.endswith(_WORKTREES_SUFFIX):
             candidates.append(d.parent / d.name.removesuffix(_WORKTREES_SUFFIX))
-        elif d.name == "worktrees":
+        elif removed_ok and d.name == "worktrees":
             candidates.append(d.parent / "repo")
         for c in candidates:
-            # os.path.exists: Path.exists() raises on unreadable dirs before 3.14.
-            if os.path.exists(c / ".git"):
-                root = _checkout_root(c)
-                if root is not None:
-                    return root
+            root = _checkout_root(c)
+            if root is not None:
+                return root
     return None
 
 
@@ -307,13 +324,14 @@ def _other_repos_cited(cand: FindingCandidate, session_repo: Path | None) -> dic
     for line in text.splitlines():
         for m in _ABS_PATH_START_RE.finditer(line):
             directory, cited = _split_cited_path(line[m.start():])
+            if _is_tool_path(cited) or _is_tool_path(f"{directory}/"):
+                continue
             owner = _owning_repo(directory)
             if owner is None:
                 continue
             if _belongs_to(owner, session_repo):
                 return {}
-            if not (_is_tool_path(cited) or _is_tool_path(f"{directory}/")):
-                owners[cited] = str(owner)
+            owners[cited] = str(owner)
     return owners
 
 
@@ -338,15 +356,23 @@ def _lock_record(fh: Any) -> None:
 def record_skipped(path: Path, records: list[dict[str, Any]]) -> int:
     """Append the ``records`` not already in ``path``; return how many were new.
 
-    Raises OSError when they cannot be stored. The sweep lock is per workdir and
+    Raises OSError when they cannot be stored, or a symlink would send them outside
+    this folder. The sweep lock is per workdir and
     linked worktrees share this file, so it is also locked while read + appended."""
     def key(r: dict[str, Any]) -> tuple[Any, ...]:
         return (r.get("finding_hash"), *(r.get("cited_paths") or []))
 
     path.parent.mkdir(parents=True, exist_ok=True)
     # Self-ignoring: not every repo ignores .build-loop/, and records quote paths.
-    (path.parent / ".gitignore").write_text("*\n", encoding="utf-8")
-    with path.open("a+b") as fh:
+    if path.parent.is_symlink():
+        raise OSError(f"{path.parent} is a symlink")
+    try:
+        with (path.parent / ".gitignore").open("x", encoding="utf-8") as fh:
+            fh.write("*\n")
+    except FileExistsError:
+        pass
+    flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+    with os.fdopen(os.open(path, flags, 0o644), "a+b") as fh:
         _lock_record(fh)
         fh.seek(0)
         existing = fh.read()
@@ -571,13 +597,13 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
     try:
         if args.text_blocks_file:
             blocks = _load_text_blocks(Path(args.text_blocks_file))
-            candidates = detect_findings(text_blocks=blocks)
+            candidates = detect_findings(dedup=False, text_blocks=blocks)
         elif args.transcript:
             tp = Path(args.transcript)
             if not tp.exists():
                 log(f"transcript not found at {tp}; nothing to do")
                 return 0
-            candidates = detect_findings(transcript_path=tp)
+            candidates = detect_findings(transcript_path=tp, dedup=False)
         else:
             log("no --transcript and no --text-blocks-file; nothing to do")
             return 0
@@ -599,19 +625,16 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
     backlog_written: list[str] = []
     review_written: list[str] = []
     skipped_dup = 0
-    skipped_other_repo: list[dict[str, Any]] = []
     try:
-        session_repo = _owning_repo(workdir)
+        session_repo = _owning_repo(workdir, removed_ok=False)
     except Exception as e:  # noqa: BLE001
         log(f"repo routing disabled for this sweep ({e!r})")
         session_repo = None
 
+    # Before dedup: the same finding can name one file here and another elsewhere.
+    local: list[FindingCandidate] = []
+    foreign: dict[tuple[str, ...], dict[str, Any]] = {}
     for cand in candidates:
-        remaining = budget_s - (time.monotonic() - start)
-        if remaining <= 0:
-            log(f"budget exceeded ({budget_s}s); bailing partial "
-                f"(backlog={len(backlog_written)} review={len(review_written)})")
-            break
         try:
             owners = _other_repos_cited(cand, session_repo)
         except Exception as e:  # noqa: BLE001
@@ -619,7 +642,7 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
             log(f"repo routing failed for {cand.title[:60]!r} ({e!r}); filing here")
             owners = {}
         if owners:
-            skipped_other_repo.append({
+            foreign.setdefault((cand.finding_hash, *sorted(owners)), {
                 "title": cand.extras.get("full_title") or cand.evidence,
                 "text": cand.evidence,
                 "cited_paths": sorted(owners),
@@ -632,6 +655,15 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
                 "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             })
             continue
+        local.append(cand)
+    skipped_other_repo = list(foreign.values())
+
+    for cand in _dedup(local):
+        remaining = budget_s - (time.monotonic() - start)
+        if remaining <= 0:
+            log(f"budget exceeded ({budget_s}s); bailing partial "
+                f"(backlog={len(backlog_written)} review={len(review_written)})")
+            break
         norm_title = _normalize_core(cand.title)
         if cand.finding_hash in seen_hashes or (norm_title and norm_title in seen_titles):
             skipped_dup += 1
@@ -673,6 +705,7 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
                 log(f"ERROR skipped finding NOT RECORDED in {record_path} ({e}): "
                     f"{json.dumps(rec, ensure_ascii=False)}")
 
+    candidates = _dedup(candidates)
     log(f"done — detected={len(candidates)} backlog={len(backlog_written)} "
         f"review={len(review_written)} skipped_dup={skipped_dup} "
         f"skipped_other_repo={len(skipped_other_repo)} "

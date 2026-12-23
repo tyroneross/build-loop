@@ -650,12 +650,14 @@ def detect_findings(
     transcript_path: Path | str | None = None,
     *,
     text_blocks: list[str] | list[tuple[str, str, str]] | None = None,
+    dedup: bool = True,
 ) -> list[FindingCandidate]:
     """High-level entry point.
 
     Either ``transcript_path`` (JSONL on disk) or ``text_blocks`` (testing
     surface: a list of plain strings, or (text, source_kind, agent) tuples).
-    Returns findings deduped by ``finding_hash`` (earliest kept).
+    Returns findings deduped by ``finding_hash`` (earliest kept) unless ``dedup``
+    is False.
     """
     results: list[FindingCandidate] = []
 
@@ -666,14 +668,14 @@ def detect_findings(
             else:
                 text, source_kind, agent = blk, "assistant_text", "session"
             results.extend(_candidates_from_block(text, source_kind, agent))
-        return _dedup(results)
+        return _dedup(results) if dedup else results
 
     if transcript_path is None:
         return []
     p = Path(transcript_path)
     for text, source_kind, agent in iter_finding_blocks_from_jsonl(p):
         results.extend(_candidates_from_block(text, source_kind, agent))
-    return _dedup(results)
+    return _dedup(results) if dedup else results
 
 
 def _dedup(candidates: list[FindingCandidate]) -> list[FindingCandidate]:
