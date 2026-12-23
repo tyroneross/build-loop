@@ -614,17 +614,29 @@ def test_findings_left_when_routing_time_runs_out_are_filed_here(repos, tmp_path
     assert "routing time" in (tmp_path / "sweep.log").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("registered", [True, False])
-def test_checkout_inside_the_session_repo_is_own_once_registered(repos, tmp_path, capsys, registered):
-    """A submodule cloned before ``git submodule add`` keeps its own ``.git`` folder."""
+@pytest.mark.parametrize("kind", ["cloned", "other letter case", "linked worktree", "commented"])
+def test_submodule_that_keeps_its_own_git_dir_is_own(repos, tmp_path, capsys, kind):
+    """``git submodule add`` over an existing checkout leaves its git dir where it was."""
+    session, other = repos
+    nested = session / "libs" / "alpha"
+    if kind == "linked worktree":
+        _git(other, "worktree", "add", "-q", "--detach", str(nested))
+    else:
+        _git(other, "clone", "-q", ".", str(nested))
+    _git(session, "submodule", "add", "-q", str(other), "libs/alpha")
+    if kind == "commented":
+        modules = session / ".gitmodules"
+        modules.write_text(modules.read_text().replace("libs/alpha\n", "libs/alpha  # shared\n"))
+    cited = session / "libs" / "ALPHA" if kind == "other letter case" else nested
+    if not cited.is_dir():
+        pytest.skip("case-sensitive file system")
+    out = _sweep(session, [f"HIGH: token hook leak {cited}/src/hook_health.rs:19"], tmp_path, capsys)
+    assert out["skipped_other_repo"] == [] and len(out["backlog"]) == 1
+
+
+def test_unrelated_checkout_inside_the_session_repo_is_foreign(repos, tmp_path, capsys):
     session, other = repos
     nested = session / "libs" / "alpha"
     _git(other, "clone", "-q", ".", str(nested))
-    if registered:
-        _git(session, "submodule", "add", "-q", str(other), "libs/alpha")
-        assert (nested / ".git").is_dir()
     out = _sweep(session, [f"HIGH: token hook leak {nested}/src/hook_health.rs:19"], tmp_path, capsys)
-    if registered:
-        assert out["skipped_other_repo"] == [] and len(out["backlog"]) == 1
-    else:
-        _assert_skipped(out, session, nested)
+    _assert_skipped(out, session, nested)
