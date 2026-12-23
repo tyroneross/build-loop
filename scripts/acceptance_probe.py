@@ -504,6 +504,21 @@ def _cmd_rerun(args: argparse.Namespace) -> int:
     return 1 if summary["verdict"] == "blocked" else 0
 
 
+def _cmd_ui_intent(args: argparse.Namespace) -> int:
+    if args.evidence is None:
+        result = {"verdict": "skipped", "reason": "no UI evidence requested"}
+    else:
+        try:
+            from ui_intent_evidence import review
+
+            result = review(Path(args.workdir), Path(args.evidence))
+        except (ImportError, OSError, ValueError, RuntimeError) as exc:
+            result = {"verdict": "unverified", "reason": str(exc)}
+    print(json.dumps(result, indent=2) if args.emit_json else
+          f"ui-intent: {result['verdict']} {result.get('reason', '')}".rstrip())
+    return {"match": 0, "skipped": 0, "drift": 1, "unverified": 2}[result["verdict"]]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -526,6 +541,12 @@ def main(argv: list[str] | None = None) -> int:
     p_rerun.add_argument("--timeout", type=int, default=60, help="Per-probe timeout (s)")
     p_rerun.add_argument("--json", action="store_true", dest="emit_json")
     p_rerun.set_defaults(func=_cmd_rerun)
+
+    p_ui = sub.add_parser("ui-intent", help="Phase 4: check host UI evidence and source digests")
+    p_ui.add_argument("--workdir", default=".", help="Project root for evidence inputs")
+    p_ui.add_argument("--evidence", help="Path to a rosslabs.ui-evidence.v1 receipt")
+    p_ui.add_argument("--json", action="store_true", dest="emit_json")
+    p_ui.set_defaults(func=_cmd_ui_intent)
 
     args = parser.parse_args(argv)
     return args.func(args)
