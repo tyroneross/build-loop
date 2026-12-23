@@ -49,7 +49,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 HERE = Path(__file__).resolve().parent
 _SCRIPTS_DIR = HERE.parent
@@ -211,7 +211,7 @@ _ABS_PATH_START_RE = re.compile(r"(?<![\w./~-])~?/")
 _PATH_TOKEN_END_RE = re.compile(r"[\s'\"`,;:)\]>]")
 _LINE_SUFFIX_RE = re.compile(r":\d+")
 _WORKTREES_SUFFIX = ".worktrees"
-_MAX_CITED_CHARS = 4000
+_MAX_CITED_CHARS = 100_000
 SKIPPED_RECORD = Path("skipped-findings") / "records.jsonl"
 RECORD_LOCK_TIMEOUT_S = 2.0
 # Installed tools are often git checkouts, but never the repo a finding is about.
@@ -243,48 +243,67 @@ def _split_cited_path(text: str) -> tuple[Path, str]:
     return Path(cur).resolve(), text[:line.end() if line else stop].rstrip(".")
 
 
-def _checkout_root(checkout: Path) -> Path | None:
-    """Primary checkout for a directory holding ``.git``, else None.
-
-    Reads the files git itself reads. Running git instead loses the owner when git
-    is missing, slow, or refuses a repo that belongs to another user."""
-    dot_git = checkout / ".git"
-    # os.path: Path.exists() and is_file() raise on unreadable dirs before 3.14.
-    if not os.path.isfile(dot_git):
-        return checkout.resolve() if os.path.exists(dot_git / "HEAD") else None
-    try:
-        target = dot_git.read_text(encoding="utf-8", errors="surrogateescape").strip()
-        if not target.startswith("gitdir:"):
-            return None
-        git_dir = checkout / target.removeprefix("gitdir:").strip()
-        try:  # a linked worktree points at the git dir it shares
-            shared = (git_dir / "commondir").read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            # A pruned worktree's is gone; a submodule has its own.
-            shared = "../.." if git_dir.parent.name == "worktrees" else "."
-        return (git_dir / shared).resolve().parent
-    except (OSError, RuntimeError, ValueError):
-        return checkout.resolve()  # unreadable, but still that checkout
+class _Repo(NamedTuple):
+    git_dir: Path  # shared by all its worktrees, so this is the repo's identity
+    root: Path  # primary checkout, or the nearest thing it has to one
 
 
 @lru_cache(maxsize=None)
-def _owning_repo(directory: Path, removed_ok: bool = True) -> Path | None:
-    """Primary checkout of the git repo containing ``directory``, else None.
+def _repo_at(d: Path) -> _Repo | None:
+    """The repo whose checkout or bare git dir is exactly ``d``, else None.
 
-    With ``removed_ok``, a removed linked worktree resolves through its siblings:
-    ``<repo>.worktrees/`` belongs to ``<repo>``, ``<project>/worktrees/`` to
-    ``<project>/repo``."""
-    for d in (directory, *directory.parents):
-        candidates = [d]
-        if removed_ok and d.name.endswith(_WORKTREES_SUFFIX):
-            candidates.append(d.parent / d.name.removesuffix(_WORKTREES_SUFFIX))
-        elif removed_ok and d.name == "worktrees":
-            candidates.append(d.parent / "repo")
-        for c in candidates:
-            root = _checkout_root(c)
-            if root is not None:
-                return root
+    Reads the files git itself reads. Running git instead loses the owner when git
+    is missing, slow, or refuses a repo that belongs to another user. Raises
+    OSError when a linked checkout's own git files cannot be read."""
+    dot_git = d / ".git"
+    # os.path: Path.exists() and is_file() raise on unreadable dirs before 3.14.
+    if os.path.isfile(dot_git):
+        target = dot_git.read_text(encoding="utf-8", errors="surrogateescape").strip()
+        if not target.startswith("gitdir:"):
+            return None
+        git_dir = d / target.removeprefix("gitdir:").strip()
+        try:
+            shared = (git_dir / "commondir").read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            if git_dir.parent.name != "worktrees":  # a submodule or separate git dir
+                return _Repo(git_dir.resolve(), d.resolve())
+            shared = "../.."  # a pruned worktree
+        common = (git_dir / shared).resolve()
+        return _Repo(common, common.parent if common.name == ".git" else common)
+    if os.path.isdir(dot_git) and (
+        os.path.exists(dot_git / "HEAD") or not os.access(dot_git, os.X_OK)
+    ):
+        return _Repo(dot_git.resolve(), d.resolve())
+    if os.path.isfile(d / "HEAD") and os.path.isdir(d / "objects") and os.path.isdir(d / "refs"):
+        return _Repo(d.resolve(), (d.parent if d.name == ".git" else d).resolve())
     return None
+
+
+def _worktree_siblings(d: Path) -> tuple[Path, ...]:
+    """Where the repo of a worktree removed from ``d`` would be: ``<repo>`` for
+    ``<repo>.worktrees/``, ``<project>/repo`` for ``<project>/worktrees/``."""
+    if d.name.endswith(_WORKTREES_SUFFIX):
+        return (d.parent / d.name.removesuffix(_WORKTREES_SUFFIX),)
+    return (d.parent, d.parent / "repo") if d.name == "worktrees" else ()
+
+
+@lru_cache(maxsize=None)
+def _owning_repo(directory: Path) -> _Repo | None:
+    """The git repo containing ``directory``, else None."""
+    return next(filter(None, map(_repo_at, (directory, *directory.parents))), None)
+
+
+@lru_cache(maxsize=None)
+def _cited_repo(directory: Path) -> _Repo | None:
+    """``_owning_repo`` for a cited path whose deepest existing part is ``directory``,
+    which may be where a linked worktree was before it was removed."""
+    for d in _worktree_siblings(directory):
+        if repo := _repo_at(d):
+            return repo
+    if repo := _owning_repo(directory):
+        return repo
+    siblings = (s for d in directory.parents for s in _worktree_siblings(d))
+    return next(filter(None, map(_repo_at, siblings)), None)
 
 
 def _is_tool_path(path: str) -> bool:
@@ -293,22 +312,26 @@ def _is_tool_path(path: str) -> bool:
     )
 
 
-def _belongs_to(owner: Path, session_repo: Path) -> bool:
+def _belongs_to(owner: _Repo, session_repo: _Repo) -> bool:
     """Same repo by file identity (letter case and aliases differ on macOS), or a
     submodule of it (whose git dir lives in ``<super>/.git/modules``)."""
-    roots = [owner]
-    if ".git" in owner.parts:
-        roots.append(Path(*owner.parts[:owner.parts.index(".git")]))
-    for root in roots:
+    for d in (owner.git_dir, *(p.parent for p in owner.git_dir.parents if p.name == "modules")):
         try:
-            if root == session_repo or os.path.samefile(root, session_repo):
+            if d == session_repo.git_dir or os.path.samefile(d, session_repo.git_dir):
                 return True
         except OSError:
             continue
     return False
 
 
-def _other_repos_cited(cand: FindingCandidate, session_repo: Path | None) -> dict[str, str]:
+def _routing_text(cand: FindingCandidate) -> str:
+    # Raw texts, not cand.title: _clean_title strips "_" from paths.
+    return "\n".join([
+        cand.extras.get("cited", ""), cand.extras.get("full_title", ""), cand.evidence,
+    ])
+
+
+def _other_repos_cited(cand: FindingCandidate, session_repo: _Repo | None) -> dict[str, str]:
     """Map each cited absolute path to its owning repo; {} when it belongs here.
 
     {} (file as usual) when the session is not in a git repo, no cited path
@@ -316,29 +339,28 @@ def _other_repos_cited(cand: FindingCandidate, session_repo: Path | None) -> dic
     the session's own repo or its submodules."""
     if session_repo is None:
         return {}
-    # Raw texts, not cand.title: _clean_title strips "_" from paths.
-    text = "\n".join([
-        cand.extras.get("cited", ""), cand.extras.get("full_title", ""), cand.evidence,
-    ])[:_MAX_CITED_CHARS]
+    text = _routing_text(cand)
+    if len(text) > _MAX_CITED_CHARS:
+        return {}  # a path of this repo could be in the part left unread
     owners: dict[str, str] = {}
     for line in text.splitlines():
         for m in _ABS_PATH_START_RE.finditer(line):
             directory, cited = _split_cited_path(line[m.start():])
             if _is_tool_path(cited) or _is_tool_path(f"{directory}/"):
                 continue
-            owner = _owning_repo(directory)
+            owner = _cited_repo(directory)
             if owner is None:
                 continue
             if _belongs_to(owner, session_repo):
                 return {}
-            owners[cited] = str(owner)
+            owners[cited] = str(owner.root)
     return owners
 
 
-def _skipped_path(workdir: Path, session_repo: Path) -> Path:
+def _skipped_path(session_repo: _Repo, workdir: Path) -> Path:
     """The primary checkout's record, so removing a linked worktree keeps it."""
-    base = session_repo if os.path.exists(session_repo / ".git") else workdir
-    return base / ".build-loop" / SKIPPED_RECORD
+    has_checkout = os.path.exists(session_repo.root / ".git")
+    return (session_repo.root if has_checkout else workdir) / ".build-loop" / SKIPPED_RECORD
 
 
 def _lock_record(fh: Any) -> None:
@@ -362,12 +384,14 @@ def record_skipped(path: Path, records: list[dict[str, Any]]) -> int:
     def key(r: dict[str, Any]) -> tuple[Any, ...]:
         return (r.get("finding_hash"), *(r.get("cited_paths") or []))
 
+    ignore = path.parent / ".gitignore"
+    for p in (path.parent.parent, path.parent, ignore):
+        if p.is_symlink():
+            raise OSError(f"{p} is a symlink")
     path.parent.mkdir(parents=True, exist_ok=True)
     # Self-ignoring: not every repo ignores .build-loop/, and records quote paths.
-    if path.parent.is_symlink():
-        raise OSError(f"{path.parent} is a symlink")
     try:
-        with (path.parent / ".gitignore").open("x", encoding="utf-8") as fh:
+        with ignore.open("x", encoding="utf-8") as fh:
             fh.write("*\n")
     except FileExistsError:
         pass
@@ -626,27 +650,45 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
     review_written: list[str] = []
     skipped_dup = 0
     try:
-        session_repo = _owning_repo(workdir, removed_ok=False)
+        session_repo = _owning_repo(workdir)
     except Exception as e:  # noqa: BLE001
         log(f"repo routing disabled for this sweep ({e!r})")
         session_repo = None
 
-    # Before dedup: the same finding can name one file here and another elsewhere.
-    local: list[FindingCandidate] = []
-    foreign: dict[tuple[str, ...], dict[str, Any]] = {}
+    # The same finding can name one file here and another elsewhere, so restatements
+    # are grouped, routed once per distinct text, and only then deduplicated.
+    groups: dict[str, dict[str, list[FindingCandidate]]] = {}
     for cand in candidates:
-        try:
-            owners = _other_repos_cited(cand, session_repo)
-        except Exception as e:  # noqa: BLE001
-            # One unroutable finding must not lose the rest: file it as usual.
-            log(f"repo routing failed for {cand.title[:60]!r} ({e!r}); filing here")
-            owners = {}
-        if owners:
-            foreign.setdefault((cand.finding_hash, *sorted(owners)), {
+        groups.setdefault(cand.finding_hash, {}).setdefault(_routing_text(cand), []).append(cand)
+    skipped_other_repo: list[dict[str, Any]] = []
+
+    for group in groups.values():
+        remaining = budget_s - (time.monotonic() - start)
+        if remaining <= 0:
+            log(f"budget exceeded ({budget_s}s); bailing partial "
+                f"(backlog={len(backlog_written)} review={len(review_written)})")
+            break
+        routed: dict[tuple[str, ...], list[FindingCandidate]] = {}
+        repos_named: dict[tuple[str, ...], list[str]] = {}
+        for same_text in group.values():
+            cand = same_text[0]
+            try:
+                owners = _other_repos_cited(cand, session_repo)
+            except Exception as e:  # noqa: BLE001
+                # One unroutable finding must not lose the rest: file it as usual.
+                log(f"repo routing failed for {cand.title[:60]!r} ({e!r}); filing here")
+                owners = {}
+            cited = tuple(sorted(owners))
+            routed.setdefault(cited, []).extend(same_text)
+            repos_named[cited] = sorted(set(owners.values()))
+        here = routed.pop((), None)
+        for cited, restated in routed.items():
+            cand = _dedup(restated)[0]
+            skipped_other_repo.append({
                 "title": cand.extras.get("full_title") or cand.evidence,
                 "text": cand.evidence,
-                "cited_paths": sorted(owners),
-                "owning_repos": sorted(set(owners.values())),
+                "cited_paths": list(cited),
+                "owning_repos": repos_named[cited],
                 "severity": cand.severity,
                 "agent": cand.agent,
                 "finding_hash": cand.finding_hash,
@@ -654,16 +696,9 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
                 "transcript": args.source_transcript or args.transcript,
                 "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             })
+        if here is None:
             continue
-        local.append(cand)
-    skipped_other_repo = list(foreign.values())
-
-    for cand in _dedup(local):
-        remaining = budget_s - (time.monotonic() - start)
-        if remaining <= 0:
-            log(f"budget exceeded ({budget_s}s); bailing partial "
-                f"(backlog={len(backlog_written)} review={len(review_written)})")
-            break
+        cand = _dedup(here)[0]
         norm_title = _normalize_core(cand.title)
         if cand.finding_hash in seen_hashes or (norm_title and norm_title in seen_titles):
             skipped_dup += 1
@@ -694,7 +729,7 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
 
     skip_record_failed: list[dict[str, Any]] = []
     if skipped_other_repo and session_repo is not None:
-        record_path = _skipped_path(workdir, session_repo)
+        record_path = _skipped_path(session_repo, workdir)
         try:
             new = record_skipped(record_path, skipped_other_repo)
             log(f"skipped findings: {new} new record(s) in {record_path}")

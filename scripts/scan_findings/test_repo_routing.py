@@ -399,20 +399,18 @@ def test_most_urgent_restatement_still_wins(repos, tmp_path, capsys):
     assert "priority: P1" in _filed(session)[0].read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("link", ["", ".gitignore", "records.jsonl"])
+@pytest.mark.parametrize("link", [
+    ".build-loop", ".build-loop/skipped-findings", ".build-loop/skipped-findings/.gitignore",
+    ".build-loop/skipped-findings/records.jsonl"])
 def test_record_never_writes_through_a_symlink(repos, tmp_path, capsys, link):
     session, other = repos
-    victim = other / "src" if not link else other / "src" / "hook_health.rs"
-    folder = session / ".build-loop" / "skipped-findings"
-    (folder if link else folder.parent).mkdir(parents=True)
-    (folder / link if link else folder).symlink_to(victim)
+    is_file = link.endswith((".gitignore", ".jsonl"))
+    (session / link).parent.mkdir(parents=True, exist_ok=True)
+    (session / link).symlink_to(other / "src" / "hook_health.rs" if is_file else other / "src")
     before = {p: p.read_bytes() for p in (other / "src").iterdir()}
     out = _sweep(session, [f"HIGH: token hook leak {other}/src/hook_health.rs:19"], tmp_path, capsys)
     assert {p: p.read_bytes() for p in (other / "src").iterdir()} == before
-    if link == ".gitignore":
-        assert len(_records(session)) == 1
-    else:
-        assert len(out["skip_record_failed"]) == 1
+    assert len(out["skip_record_failed"]) == 1
 
 
 def test_plain_folder_beside_a_checkout_is_not_that_repo(tmp_path, capsys):
@@ -462,3 +460,102 @@ def test_pruned_worktree_still_names_its_repo(repos, tmp_path, capsys):
     shutil.rmtree(other / ".git" / "worktrees")
     out = _sweep(session, [f"HIGH: token hook leak {linked}/src/hook_health.rs:19"], tmp_path, capsys)
     _assert_skipped(out, session, other)
+
+
+def test_separate_git_dirs_are_separate_repos(tmp_path, capsys):
+    """Git dirs side by side, inside a folder that is itself another checkout."""
+    metadata = _repo(tmp_path / "metadata")
+    a, b = tmp_path / "a", tmp_path / "b"
+    for r in (a, b):
+        r.mkdir()
+        _git(r, "init", "-q", "--separate-git-dir", str(metadata / f"{r.name}.git"))
+    out = _sweep(a, [f"HIGH: token hook leak {b}/main.rs:19"], tmp_path, capsys)
+    _assert_skipped(out, a, b)
+    assert len(_records(a)) == 1 and not (metadata / ".build-loop").exists()
+
+
+def test_sibling_submodules_are_separate_repos(repos, tmp_path, capsys):
+    session, other = repos
+    for name in ("alpha", "beta"):
+        _git(session, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(other), name)
+    out = _sweep(session / "alpha", [f"HIGH: token hook leak {session}/beta/src/hook_health.rs:19"],
+                 tmp_path, capsys)
+    _assert_skipped(out, session / "alpha", session / "beta")
+    assert len(_records(session / "alpha")) == 1
+
+
+def test_worktrees_of_sibling_bare_repos_are_separate(repos, tmp_path, capsys):
+    source, _ = repos
+    for name in ("a", "b"):
+        _git(source, "clone", "-q", "--bare", ".", str(tmp_path / f"{name}.git"))
+        _git(tmp_path / f"{name}.git", "worktree", "add", "-q", str(tmp_path / name))
+    a, bare_b = tmp_path / "a", tmp_path / "b.git"
+    for cited in (tmp_path / "b" / "src/hook_health.rs", bare_b / "config"):
+        out = _sweep(a, [f"HIGH: token hook leak {cited}"], tmp_path, capsys)
+        _assert_skipped(out, a, bare_b)
+    assert len(_records(a)) == 2
+
+
+def test_own_folder_named_worktrees_beside_a_nested_checkout(repos, tmp_path, capsys):
+    session, _ = repos
+    _repo(session / "repo")
+    notes = session / "worktrees" / "notes" / "src"
+    notes.mkdir(parents=True)
+    for cited in (notes / "hook_health.rs", session / "worktrees" / "gone" / "x.rs"):
+        out = _sweep(session, [f"HIGH: token hook leak {cited}"], tmp_path, capsys)
+        assert out["skipped_other_repo"] == [] and len(out["backlog"]) == 1
+
+
+def test_removed_worktree_in_a_managed_subfolder(tmp_path, capsys):
+    session, checkout = _repo(tmp_path / "session-repo"), _repo(tmp_path / "project" / "repo")
+    (tmp_path / "project" / "worktrees" / "managed" / "tool").mkdir(parents=True)
+    cited = tmp_path / "project" / "worktrees" / "managed" / "tool" / "gone" / "x.rs"
+    out = _sweep(session, [f"HIGH: token hook leak {cited}"], tmp_path, capsys)
+    _assert_skipped(out, session, checkout)
+
+
+def test_repeated_finding_is_routed_once(repos, tmp_path, capsys, monkeypatch):
+    """Routing every repetition used up the budget and filed nothing."""
+    session, _ = repos
+    calls = []
+    real = cli._other_repos_cited
+    monkeypatch.setattr(cli, "_other_repos_cited", lambda *a: calls.append(a) or real(*a))
+    text = f"HIGH: token hook leak {session}/src/hook_health.rs:19"
+    out = _sweep(session, [text] * 500, tmp_path, capsys)
+    assert len(out["backlog"]) == 1 and len(calls) == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_unreadable_git_file_in_own_worktree_is_filed(repos, tmp_path, capsys):
+    session, _ = repos
+    linked = tmp_path / "elsewhere"
+    _git(session, "worktree", "add", "-q", str(linked))
+    (linked / ".git").chmod(0)
+    out = _sweep(session, [f"HIGH: token hook leak {linked}/src/hook_health.rs:19"], tmp_path, capsys)
+    assert out["skipped_other_repo"] == [] and len(out["backlog"]) == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_inaccessible_foreign_git_dir_still_names_its_repo(repos, tmp_path, capsys):
+    session, other = repos
+    (other / ".git").chmod(0)
+    try:
+        out = _sweep(session, [f"HIGH: token hook leak {other}/src/hook_health.rs:19"], tmp_path, capsys)
+    finally:
+        (other / ".git").chmod(0o755)
+    _assert_skipped(out, session, other)
+
+
+def test_own_path_after_long_text_keeps_the_finding_here(repos, tmp_path, capsys):
+    session, other = repos
+    cand = cli.FindingCandidate(
+        severity="high", title="t", route="backlog", source_kind="structured_json", agent="a",
+        evidence=f"{other}/src/x.rs {'pad ' * 1100} {session}/src/hook_health.rs")
+    assert cli._other_repos_cited(cand, cli._owning_repo(session)) == {}
+
+
+def test_skipped_restatements_keep_the_most_urgent(repos, tmp_path, capsys):
+    session, other = repos
+    path = other / "src/hook_health.rs"
+    _sweep(session, [_json_finding(path, "low"), _json_finding(path)], tmp_path, capsys)
+    assert [r["severity"] for r in _records(session)] == ["high"]
