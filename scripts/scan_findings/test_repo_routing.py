@@ -502,7 +502,7 @@ def test_own_folder_named_worktrees_beside_a_nested_checkout(repos, tmp_path, ca
     notes = session / "worktrees" / "notes" / "src"
     notes.mkdir(parents=True)
     for cited in (notes / "hook_health.rs", session / "worktrees" / "gone" / "x.rs"):
-        out = _sweep(session, [f"HIGH: token hook leak {cited}"], tmp_path, capsys)
+        out = _sweep(session, [f"HIGH: {cited.name} token leak {cited}"], tmp_path, capsys)
         assert out["skipped_other_repo"] == [] and len(out["backlog"]) == 1
 
 
@@ -559,3 +559,56 @@ def test_skipped_restatements_keep_the_most_urgent(repos, tmp_path, capsys):
     path = other / "src/hook_health.rs"
     _sweep(session, [_json_finding(path, "low"), _json_finding(path)], tmp_path, capsys)
     assert [r["severity"] for r in _records(session)] == ["high"]
+
+
+def test_stale_worktree_never_writes_to_the_repo_now_at_its_old_path(tmp_path, capsys):
+    primary, other = _repo(tmp_path / "a"), _repo(tmp_path / "other-repo")
+    linked = tmp_path / "linked"
+    _git(primary, "worktree", "add", "-q", str(linked))
+    primary.rename(tmp_path / "b")
+    replacement = _repo(tmp_path / "a")
+    out = _sweep(linked, [f"HIGH: token hook leak {other}/src/hook_health.rs:19"], tmp_path, capsys)
+    assert not (replacement / ".build-loop").exists()
+    assert len(out["backlog"]) == 1 and len(_filed(linked)) == 1
+
+
+def test_submodule_inside_a_linked_worktree_is_own(repos, tmp_path, capsys):
+    session, other = repos
+    linked = tmp_path / "linked"
+    _git(session, "worktree", "add", "-q", str(linked))
+    _git(linked, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(other), "alpha")
+    for workdir in (linked, session):
+        out = _sweep(workdir, [f"HIGH: token hook leak {linked}/alpha/src/hook_health.rs:19"],
+                     tmp_path, capsys)
+        assert out["skipped_other_repo"] == [] and len(out["backlog"]) == 1
+
+
+def test_local_restatements_dedup_as_if_there_were_no_routing(repos, tmp_path, capsys):
+    session, _ = repos
+    def finding(title, severity, evidence):
+        return json.dumps({"severity": severity, "title": title, "evidence": evidence,
+                           "file": f"src/{title.split()[0]}.py"})
+    logger = "the token reaches the logger"
+    out = _sweep(session, [
+        finding("worker leaks the token", "low", logger),
+        finding("scheduler leaks the token", "high", logger),
+        finding("worker leaks the token", "high", logger),
+        finding("worker leaks the token", "high", "the token reaches the crash reporter"),
+    ], tmp_path, capsys)
+    assert len(out["backlog"]) == 2
+
+
+def test_foreign_file_names_with_spaces_stay_distinct(repos, tmp_path, capsys):
+    session, other = repos
+    blocks = [_json_finding(other / "src" / name) for name in ("User Model.swift", "User View.swift")]
+    for _ in range(2):  # the second sweep adds nothing
+        _sweep(session, blocks, tmp_path, capsys)
+    assert [Path(r["file"]).name for r in _records(session)] == ["User Model.swift:3", "User View.swift:3"]
+
+
+def test_findings_left_when_routing_time_runs_out_are_filed_here(repos, tmp_path, capsys, monkeypatch):
+    session, other = repos
+    monkeypatch.setattr(cli, "ROUTING_BUDGET_SHARE", 0)
+    out = _sweep(session, [f"HIGH: token hook leak {other}/src/hook_health.rs:19"], tmp_path, capsys)
+    assert len(out["backlog"]) == 1 and out["skipped_other_repo"] == []
+    assert "routing time" in (tmp_path / "sweep.log").read_text(encoding="utf-8")

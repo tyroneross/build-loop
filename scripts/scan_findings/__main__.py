@@ -214,6 +214,7 @@ _WORKTREES_SUFFIX = ".worktrees"
 _MAX_CITED_CHARS = 100_000
 SKIPPED_RECORD = Path("skipped-findings") / "records.jsonl"
 RECORD_LOCK_TIMEOUT_S = 2.0
+ROUTING_BUDGET_SHARE = 0.3  # the rest is for writing
 # Installed tools are often git checkouts, but never the repo a finding is about.
 _TOOL_PREFIXES = ("/opt/homebrew", "/usr/local/Homebrew", "/home/linuxbrew/.linuxbrew")
 _TOOL_DIRS = {"site-packages", "node_modules", ".pyenv"}
@@ -246,6 +247,7 @@ def _split_cited_path(text: str) -> tuple[Path, str]:
 class _Repo(NamedTuple):
     git_dir: Path  # shared by all its worktrees, so this is the repo's identity
     root: Path  # primary checkout, or the nearest thing it has to one
+    pruned: bool = False  # a linked worktree the repo at ``git_dir`` does not know
 
 
 @lru_cache(maxsize=None)
@@ -269,7 +271,8 @@ def _repo_at(d: Path) -> _Repo | None:
                 return _Repo(git_dir.resolve(), d.resolve())
             shared = "../.."  # a pruned worktree
         common = (git_dir / shared).resolve()
-        return _Repo(common, common.parent if common.name == ".git" else common)
+        root = common.parent if common.name == ".git" else common
+        return _Repo(common, root, pruned=not os.path.isdir(git_dir))
     if os.path.isdir(dot_git) and (
         os.path.exists(dot_git / "HEAD") or not os.access(dot_git, os.X_OK)
     ):
@@ -314,8 +317,11 @@ def _is_tool_path(path: str) -> bool:
 
 def _belongs_to(owner: _Repo, session_repo: _Repo) -> bool:
     """Same repo by file identity (letter case and aliases differ on macOS), or a
-    submodule of it (whose git dir lives in ``<super>/.git/modules``)."""
-    for d in (owner.git_dir, *(p.parent for p in owner.git_dir.parents if p.name == "modules")):
+    submodule of it (whose git dir lives in the ``modules/`` of the superproject's
+    git dir, or of a linked worktree's folder inside that)."""
+    supers = [p.parent for p in owner.git_dir.parents if p.name == "modules"]
+    supers += [d.parent.parent for d in supers if d.parent.name == "worktrees"]
+    for d in (owner.git_dir, *supers):
         try:
             if d == session_repo.git_dir or os.path.samefile(d, session_repo.git_dir):
                 return True
@@ -382,7 +388,7 @@ def record_skipped(path: Path, records: list[dict[str, Any]]) -> int:
     this folder. The sweep lock is per workdir and
     linked worktrees share this file, so it is also locked while read + appended."""
     def key(r: dict[str, Any]) -> tuple[Any, ...]:
-        return (r.get("finding_hash"), *(r.get("cited_paths") or []))
+        return (r.get("finding_hash"), r.get("file"), *(r.get("cited_paths") or []))
 
     ignore = path.parent / ".gitignore"
     for p in (path.parent.parent, path.parent, ignore):
@@ -651,54 +657,65 @@ def _run_sweep(args: argparse.Namespace, workdir: Path, budget_s: int, start: fl
     skipped_dup = 0
     try:
         session_repo = _owning_repo(workdir)
+        if session_repo is not None and session_repo.pruned:
+            # Another repo may be at that path now; never write there.
+            log(f"repo routing disabled for this sweep ({workdir} is a stale worktree)")
+            session_repo = None
     except Exception as e:  # noqa: BLE001
         log(f"repo routing disabled for this sweep ({e!r})")
         session_repo = None
 
-    # The same finding can name one file here and another elsewhere, so restatements
-    # are grouped, routed once per distinct text, and only then deduplicated.
-    groups: dict[str, dict[str, list[FindingCandidate]]] = {}
+    # Route before dedup: the same finding can name one file here and another elsewhere.
+    local: list[FindingCandidate] = []
+    foreign: dict[tuple[str, ...], list[FindingCandidate]] = {}
+    routed: dict[str, dict[str, str]] = {}  # restatements are routed once
+    routing_deadline = start + budget_s * ROUTING_BUDGET_SHARE
+    unrouted = 0
     for cand in candidates:
-        groups.setdefault(cand.finding_hash, {}).setdefault(_routing_text(cand), []).append(cand)
-    skipped_other_repo: list[dict[str, Any]] = []
+        text = _routing_text(cand)
+        if text not in routed:
+            if time.monotonic() >= routing_deadline:
+                unrouted += 1
+                local.append(cand)
+                continue
+            try:
+                routed[text] = _other_repos_cited(cand, session_repo)
+            except Exception as e:  # noqa: BLE001
+                # One unroutable finding must not lose the rest: file it as usual.
+                log(f"repo routing failed for {cand.title[:60]!r} ({e!r}); filing here")
+                routed[text] = {}
+        if owners := routed[text]:
+            key = (cand.finding_hash, cand.extras.get("cited", ""), *sorted(owners))
+            foreign.setdefault(key, []).append(cand)
+        else:
+            local.append(cand)
+    if unrouted:
+        log(f"routing time used up; {unrouted} finding(s) treated as this repo's")
 
-    for group in groups.values():
+    skipped_other_repo: list[dict[str, Any]] = []
+    for restated in foreign.values():
+        cand = _dedup(restated)[0]
+        owners = routed[_routing_text(cand)]
+        skipped_other_repo.append({
+            "title": cand.extras.get("full_title") or cand.evidence,
+            "text": cand.evidence,
+            "file": cand.extras.get("cited", ""),
+            "cited_paths": sorted(owners),
+            "owning_repos": sorted(set(owners.values())),
+            "severity": cand.severity,
+            "agent": cand.agent,
+            "finding_hash": cand.finding_hash,
+            "session_id": args.session_id,
+            "transcript": args.source_transcript or args.transcript,
+            "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        })
+
+    for cand in _dedup(local):
         remaining = budget_s - (time.monotonic() - start)
         if remaining <= 0:
             log(f"budget exceeded ({budget_s}s); bailing partial "
                 f"(backlog={len(backlog_written)} review={len(review_written)})")
             break
-        routed: dict[tuple[str, ...], list[FindingCandidate]] = {}
-        repos_named: dict[tuple[str, ...], list[str]] = {}
-        for same_text in group.values():
-            cand = same_text[0]
-            try:
-                owners = _other_repos_cited(cand, session_repo)
-            except Exception as e:  # noqa: BLE001
-                # One unroutable finding must not lose the rest: file it as usual.
-                log(f"repo routing failed for {cand.title[:60]!r} ({e!r}); filing here")
-                owners = {}
-            cited = tuple(sorted(owners))
-            routed.setdefault(cited, []).extend(same_text)
-            repos_named[cited] = sorted(set(owners.values()))
-        here = routed.pop((), None)
-        for cited, restated in routed.items():
-            cand = _dedup(restated)[0]
-            skipped_other_repo.append({
-                "title": cand.extras.get("full_title") or cand.evidence,
-                "text": cand.evidence,
-                "cited_paths": list(cited),
-                "owning_repos": repos_named[cited],
-                "severity": cand.severity,
-                "agent": cand.agent,
-                "finding_hash": cand.finding_hash,
-                "session_id": args.session_id,
-                "transcript": args.source_transcript or args.transcript,
-                "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            })
-        if here is None:
-            continue
-        cand = _dedup(here)[0]
         norm_title = _normalize_core(cand.title)
         if cand.finding_hash in seen_hashes or (norm_title and norm_title in seen_titles):
             skipped_dup += 1
