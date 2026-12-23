@@ -612,3 +612,19 @@ def test_findings_left_when_routing_time_runs_out_are_filed_here(repos, tmp_path
     out = _sweep(session, [f"HIGH: token hook leak {other}/src/hook_health.rs:19"], tmp_path, capsys)
     assert len(out["backlog"]) == 1 and out["skipped_other_repo"] == []
     assert "routing time" in (tmp_path / "sweep.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_checkout_inside_the_session_repo_is_own_once_registered(repos, tmp_path, capsys, registered):
+    """A submodule cloned before ``git submodule add`` keeps its own ``.git`` folder."""
+    session, other = repos
+    nested = session / "libs" / "alpha"
+    _git(other, "clone", "-q", ".", str(nested))
+    if registered:
+        _git(session, "submodule", "add", "-q", str(other), "libs/alpha")
+        assert (nested / ".git").is_dir()
+    out = _sweep(session, [f"HIGH: token hook leak {nested}/src/hook_health.rs:19"], tmp_path, capsys)
+    if registered:
+        assert out["skipped_other_repo"] == [] and len(out["backlog"]) == 1
+    else:
+        _assert_skipped(out, session, nested)

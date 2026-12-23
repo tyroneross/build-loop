@@ -211,6 +211,7 @@ _ABS_PATH_START_RE = re.compile(r"(?<![\w./~-])~?/")
 _PATH_TOKEN_END_RE = re.compile(r"[\s'\"`,;:)\]>]")
 _LINE_SUFFIX_RE = re.compile(r":\d+")
 _WORKTREES_SUFFIX = ".worktrees"
+_SUBMODULE_PATH_RE = re.compile(r'^\s*path\s*=\s*"?(.*?)"?\s*$', re.MULTILINE)
 _MAX_CITED_CHARS = 100_000
 SKIPPED_RECORD = Path("skipped-findings") / "records.jsonl"
 RECORD_LOCK_TIMEOUT_S = 2.0
@@ -315,6 +316,18 @@ def _is_tool_path(path: str) -> bool:
     )
 
 
+@lru_cache(maxsize=None)
+def _registering_repo(checkout: Path) -> _Repo | None:
+    """The repo whose ``.gitmodules`` lists ``checkout``, else None. A submodule
+    cloned before it was registered keeps its own ``.git``, so only this shows it."""
+    for d in checkout.parents:
+        if os.path.isfile(d / ".gitmodules"):
+            text = (d / ".gitmodules").read_text(encoding="utf-8", errors="surrogateescape")
+            if checkout.relative_to(d).as_posix() in _SUBMODULE_PATH_RE.findall(text):
+                return _owning_repo(d)
+    return None
+
+
 def _belongs_to(owner: _Repo, session_repo: _Repo) -> bool:
     """Same repo by file identity (letter case and aliases differ on macOS), or a
     submodule of it (whose git dir lives in the ``modules/`` of the superproject's
@@ -327,7 +340,8 @@ def _belongs_to(owner: _Repo, session_repo: _Repo) -> bool:
                 return True
         except OSError:
             continue
-    return False
+    parent = _registering_repo(owner.root)
+    return parent is not None and _belongs_to(parent, session_repo)
 
 
 def _routing_text(cand: FindingCandidate) -> str:
