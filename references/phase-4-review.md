@@ -66,7 +66,7 @@ Only when a mechanical metric exists. See `references/phase-gate-checklist.md` �
 
 ## Sub-step D — Fact-Check
 
-`fact-checker` + `mock-scanner` + `architecture-scout (review-rules)` in parallel; plus Gates 6/7/8. See `references/phase-gate-checklist.md` §"Sub-step D — Fact-Check".
+`fact-checker` + `mock-scanner` + `architecture-scout (review-rules)` in parallel; plus Gates 6/7/8. When Phase 2 produced an Architect design, also run the "After code" step in `skills/build-loop/references/architect-tool.md`. See `references/phase-gate-checklist.md` §"Sub-step D — Fact-Check".
 
 ### External-source adaptation check (fires on `triggers.externalSourceAdaptation`)
 

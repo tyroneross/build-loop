@@ -30,6 +30,7 @@ const PLUGIN_MAP = {
   pluginDev: "plugin-dev",
   replitMigrate: "replit-migrate",
   promptBuilder: "prompt-builder",
+  agentArchitect: "rosslabs-agent-architect",
 };
 
 // Personal skills detected via file-exists (not installed as plugins).

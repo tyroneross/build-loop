@@ -146,6 +146,7 @@ Readback format (one line, mandatory, before the plan body):
 - `✓ Plan gaps-checked (plan-verify + plan-critic): none` — when both passes are clean.
 - `⚠ Plan gaps: <N> — <comma-separated list of findings>` — when findings exist, with each item marked `resolved` or `surfaced` (resolved = fixed in this plan revision; surfaced = carried as open for user awareness).
 
+7a. **Call Agent Architect when its triggers match.** Load `references/architect-tool.md` when the plan adds or moves a component or boundary, is high-stakes, changes shared Rust, Swift, Java or C/C++ code, or the user asked for an architecture review. Its table says which calls each trigger needs. Put the results in the plan, with the over-engineering test answers when there is a design. If Architect is unavailable, record that and continue.
 8. **Run `plan-verify`** (deterministic, grep-checkable rules; now includes `no-stop-language` rule):
    ```bash
    python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plan_verify.py <plan.md> --repo "$PWD" --run-id "<run-id>" --json [--require-reuse] [--ui-target <target>]
