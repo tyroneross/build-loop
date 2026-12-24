@@ -20,7 +20,8 @@ no-stop-language, reads-from-dependency, activation-map-required,
 decision-without-falsifier,
 tier-sanity-judgment-on-script, tier-sanity-mechanical-on-opus.
 UI plans also require a concrete container and text-fit contract when
-`--ui-target` is supplied.
+`--ui-target` is supplied. The optional `--ui-contract` and `--ui-contract-sha256`
+pair binds the plan to the approved UI contract.
 
 Plan Evidence Contract (per finding):
 {
@@ -1719,6 +1720,53 @@ def rule_ui_container_contract(
     return out
 
 
+def _ui_contract_pins(text: str) -> list[str]:
+    """Ignore examples, including tilde fences and longer outer fences."""
+    pins = []
+    fence = ""
+    for line in HTML_COMMENT_RE.sub(" ", text).splitlines():
+        if line.startswith(("    ", "\t")):
+            continue
+        line = line.lstrip(" ")
+        if fence:
+            if line.startswith(fence) and not line.rstrip().strip(fence[0]):
+                fence = ""
+        elif opening := re.match(r"`{3,}|~{3,}", line):
+            fence = opening.group()
+        elif line.startswith("UI contract SHA-256:"):
+            pins.append(line.partition(":")[2].strip())
+    return pins
+
+
+def rule_ui_contract(plan_path: Path, text: str, contract: Path | None,
+                     digest: str | None, ui_target: str | None) -> list[dict[str, Any]]:
+    if contract is None and digest is None and "UI contract SHA-256:" not in text:
+        return []
+    pins = _ui_contract_pins(text)
+    if not pins and contract is None and digest is None:
+        return []
+    if contract is None or not digest:
+        issue = "Supply both --ui-contract and --ui-contract-sha256."
+    else:
+        try:
+            from ui_intent_evidence import load_contract
+            approved = load_contract(contract, digest)
+            if ui_target and approved["target"] != ui_target:
+                raise ValueError("target differs from --ui-target")
+        except (ImportError, OSError, ValueError) as exc:
+            issue = f"Cannot verify the approved UI contract: {exc}"
+        else:
+            if pins == [digest]:
+                return []
+            issue = "Include exactly one UI contract SHA-256: <digest> line outside examples."
+    return [_finding(
+        claim_text=issue, claim_kind="ui_contract",
+        subject={"path": str(contract) if contract else None, "symbol": None, "noun": "UI contract"},
+        evidence={"file": str(plan_path), "line": 1, "snippet": ""},
+        result="no_match", marker="❌", severity="BLOCKER", confidence="high", rule_id="ui-contract",
+    )]
+
+
 # Task contract: plans that define tasks (`### Task N: <title>`, `### T-N`,
 # `### Chunk N`) are checked by Easy Terminal's native checker
 # (`et task contract check --json`): each task needs a purpose, a deliverable
@@ -1794,7 +1842,8 @@ def rule_task_contract(plan_path: Path, lines: list[tuple[int, str]]) -> list[di
 
 
 def run_all(plan_path: Path, repo: Path | None, ui_target: str | None = None,
-            run_id: str | None = None, require_reuse: bool = False) -> list[dict[str, Any]]:
+            run_id: str | None = None, require_reuse: bool = False,
+            ui_contract: Path | None = None, ui_contract_sha256: str | None = None) -> list[dict[str, Any]]:
     text = plan_path.read_text(encoding="utf-8")
     lines = strip_fenced_blocks(text)
     findings: list[dict[str, Any]] = []
@@ -1832,6 +1881,7 @@ def run_all(plan_path: Path, repo: Path | None, ui_target: str | None = None,
     findings.extend(rule_decision_history_disposition(plan_path, lines, repo, run_id))
     findings.extend(rule_tier_sanity(plan_path, lines))
     findings.extend(rule_ui_container_contract(plan_path, lines, ui_target))
+    findings.extend(rule_ui_contract(plan_path, text, ui_contract, ui_contract_sha256, ui_target))
     findings.extend(rule_task_contract(plan_path, lines))
     return findings
 
@@ -2178,6 +2228,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", help="Repo root for grep checks (defaults to plan file's parent's git root)")
     p.add_argument("--require-reuse", action="store_true", help="Require an evidence-backed reuse assessment")
     p.add_argument("--ui-target", help="UI target when this plan changes a renderable interface")
+    p.add_argument("--ui-contract", type=Path, metavar="PATH", help="Check the approved UI contract against the plan")
+    p.add_argument("--ui-contract-sha256", metavar="HEX", help="Independently approved SHA-256 for --ui-contract")
     p.add_argument("--run-id", help="Persist this verified plan's decision action for final closeout.")
     p.add_argument("--json", action="store_true", help="Emit findings as JSON")
     p.add_argument("--quiet", action="store_true", help="Suppress human summary on stdout")
@@ -2190,7 +2242,8 @@ def main(argv: list[str] | None = None) -> int:
     repo = Path(args.repo).expanduser().resolve() if args.repo else None
 
     try:
-        findings = run_all(plan_path, repo, args.ui_target, args.run_id, args.require_reuse)
+        findings = run_all(plan_path, repo, args.ui_target, args.run_id, args.require_reuse,
+                           ui_contract=args.ui_contract, ui_contract_sha256=args.ui_contract_sha256)
     except Exception as e:  # noqa: BLE001 — verifier-error -> exit 2
         print(f"plan-verify: error: {e}", file=sys.stderr)
         return 2

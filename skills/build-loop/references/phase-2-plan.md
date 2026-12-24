@@ -2,6 +2,8 @@
 
 # Phase 2: Plan (full protocol)
 
+For selected UI intent checks, [pin the independent contract](ui-intent-contract.md) before editing. Include its SHA-256 line in the plan. Pass `--ui-contract "$UI_CONTRACT" --ui-contract-sha256 "$UI_CONTRACT_SHA256"` to step 8 using the trusted planning record. A missing or invalid selected contract blocks UI acceptance.
+
 > Loaded from `skills/build-loop/SKILL.md` summary. Contains the full Plan phase: task breakdown, dependency graph, mockup gate, and plan acceptance.
 
 
