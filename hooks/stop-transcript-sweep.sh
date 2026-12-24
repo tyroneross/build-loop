@@ -245,6 +245,8 @@ PY_RECEIPT
         nohup env PYTHONPATH="${PLUGIN_ROOT}/scripts" "$_py" -m scan_findings \
             --workdir "$CWD" \
             --transcript "$TRANSCRIPT" \
+            --session-id="$SESSION_ID" \
+            --source-transcript "$ORIGINAL_TRANSCRIPT" \
             --log-file "${STATE_DIR}/findings-scan.log" \
             </dev/null >/dev/null 2>&1 &
         ;;
