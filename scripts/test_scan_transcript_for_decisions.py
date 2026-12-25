@@ -597,7 +597,7 @@ class LessonDuplicateAndReportStatementTests(unittest.TestCase):
     def _file_text(self, lane: Path, day: str, text: str, slug: str | None = None) -> Path:
         lane.mkdir(parents=True, exist_ok=True)
         path = lane / f"{day}-lesson-{day}-{slug or scan.lesson_slug(text)}.md"
-        path.write_text(f"---\nname: n\ntype: lesson\n---\n\n{text}\n\nObserved.\n", encoding="utf-8")
+        path.write_text(f"---\nname: n\ntype: lesson\n---\n\n{text}\n\nObserved in a session on {day}. Evidence: x\n", encoding="utf-8")
         return path
 
     def _written_name(self, run) -> str:
@@ -675,6 +675,16 @@ class LessonDuplicateAndReportStatementTests(unittest.TestCase):
             ok, detail = scan.write_lesson(self.workdir, {"decision": second})
         self.assertEqual(again.call_count, 0)
         self.assertIn("duplicate of", detail)
+
+    def test_a_lesson_holding_a_blank_line_is_filed_once_by_the_real_writer(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.workdir)], check=True)
+        item = {"decision": "Hooks time out in seconds.\n\nSo 10,000 is about 2.8 hours.",
+                "evidence": "cut mid"}
+        self.assertTrue(scan.write_lesson(self.workdir, item)[0])
+        ok, detail = scan.write_lesson(self.workdir, item)
+        self.assertIn("duplicate of", detail)
+        filed = [p for p in self.root.rglob("*.md") if "hooks-time-out" in p.name]
+        self.assertEqual(len(filed), 1, filed)
 
     def test_a_skipped_duplicate_is_counted_as_duplicate_not_lesson(self) -> None:
         self._file("groundwork", "2026-12-03")

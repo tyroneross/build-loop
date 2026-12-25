@@ -963,8 +963,10 @@ def _same_sentence(path: Path, text: str) -> bool:
         return False
     if body.startswith("---\n"):
         body = body[4:].partition("\n---\n")[2]
-    first = body.strip().split("\n\n", 1)[0]
-    return " ".join(first.lower().split()) == " ".join(text.lower().split())
+    # The lesson is everything above the evidence or the closing sentence; a
+    # lesson may itself hold a blank line.
+    lesson = re.split(r"\n\s*\n(?=Evidence excerpt:|Observed in a session on )", body.strip(), maxsplit=1)[0]
+    return " ".join(lesson.lower().split()) == " ".join(text.lower().split())
 
 
 def find_existing_lesson(workdir: Path, slug: str, text: str) -> tuple[Path | None, bool]:
