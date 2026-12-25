@@ -16,7 +16,7 @@ def read(relative: str) -> str:
 def test_policy_is_wired_into_review_and_fact_checking() -> None:
     skill = read("skills/build-loop/SKILL.md")
     fact_checker = read("agents/fact-checker.md")
-    review = read("references/phase-4-review.md")
+    review = read("skills/build-loop/references/phase-4-review.md")
     policy = read("references/public-repository-documentation-boundary.md")
 
     assert "public-repository-documentation-boundary.md" in skill

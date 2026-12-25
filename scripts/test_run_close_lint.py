@@ -606,10 +606,6 @@ class RunCloseContractTest(unittest.TestCase):
             "--require-learn",
             "non-invocation",
         ],
-        "references/phase-gate-checklist.md": [
-            "run_close_lint.py",
-            "--require-learn",
-        ],
         # Parent verifies at the completion boundary.
         "skills/build-loop/references/verify-dispatch.md": [
             "run_close_lint.py",

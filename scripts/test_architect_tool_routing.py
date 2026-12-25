@@ -34,7 +34,6 @@ def test_detects_installed_architect(tmp_path):
 
 @pytest.mark.parametrize("path", [
     "agents/build-orchestrator.md",
-    "references/phase-4-review.md",
     "skills/build-loop/SKILL.md",
     "skills/build-loop/references/phase-2-plan.md",
     "skills/build-loop/references/phase-4-review.md",

@@ -158,7 +158,7 @@ class GroundworkExchangeTests(unittest.TestCase):
         required = {
             "agents/build-orchestrator.md": ("validate-request", "emit-map"),
             "skills/build-loop/SKILL.md": ("validate-request", "emit-map"),
-            "references/phase-gate-checklist.md": ("validate-request", "emit-map"),
+            "references/phase-gate-checklist.md": ("validate-request",),
             "skills/build-loop/references/phase-1-assess.md": ("validate-request",),
             "skills/build-loop/references/phase-4-review.md": ("emit-map", "--verified-evidence-id"),
             "README.md": ("Groundwork exchange", "implementation-map.json"),

@@ -33,7 +33,6 @@ from report_lint import (  # noqa: E402
 
 # Paths for anti-dormancy checks
 AGENTS_DIR = ROOT.parent / "agents"
-REFERENCES_DIR = ROOT.parent / "references"
 
 
 def _write(text: str) -> Path:
@@ -377,19 +376,19 @@ class TestAntiDormancy(unittest.TestCase):
         )
 
     def test_phase4_review_has_mandatory_block(self):
-        text = self._read(REFERENCES_DIR / "phase-4-review.md")
+        text = self._read(ROOT.parent / "skills/build-loop/references/phase-4-review.md")
         self.assertIn(
             self.IMPERATIVE_MARKER,
             text,
-            "references/phase-4-review.md is missing the mandatory style-lint block.",
+            "skills/build-loop/references/phase-4-review.md is missing the mandatory style-lint block.",
         )
 
     def test_phase4_review_has_exact_command(self):
-        text = self._read(REFERENCES_DIR / "phase-4-review.md")
+        text = self._read(ROOT.parent / "skills/build-loop/references/phase-4-review.md")
         self.assertIn(
             self.COMMAND_STRING,
             text,
-            "references/phase-4-review.md is missing the exact report_lint.py command string.",
+            "skills/build-loop/references/phase-4-review.md is missing the exact report_lint.py command string.",
         )
 
 

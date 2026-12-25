@@ -10,7 +10,7 @@ entry, no retrospective, no milestone, no feedback line. The plugin workdir had 
 ``.build-loop/`` at all; the only ``runs[]`` rows in that checkout came from Stop hooks.
 Phase 6 Learn saw zero signal from a six-run day.
 
-Why the existing controls could not catch it. ``references/phase-4-review.md`` already
+Why the existing controls could not catch it. ``skills/build-loop/references/phase-4-review.md`` already
 says the ``runs[]`` write "MUST fire on every Phase 4G regardless of dispatch path",
 and ``write_run_entry --scope build`` already carries a review-completeness gate. Both
 are inside the write path, so both are silent on the one failure mode that actually
