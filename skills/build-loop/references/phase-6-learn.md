@@ -140,7 +140,8 @@ The run writer validates observations; Learn evaluates these contracts before
 legacy outcome/sample checks and never downgrades malformed or incomplete evidence
 to the legacy path. Each receipt names missing pairs, context mismatch, unknown
 quality/user effort, regressions, and measured deltas. See
-[workflow selection](workflow-selection.md#quality-first-then-user-effort-and-efficiency)
+[learned workflow comparison](workflow-detail.md#learned-workflow-comparison) and
+[memory rules](workflow-detail.md#memory-across-occasional-runs)
 for matching, freeze, recall, and promotion rules.
 
 Legacy sample comparisons remain observational leads for the reviewer. They do
