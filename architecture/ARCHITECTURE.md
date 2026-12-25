@@ -16,7 +16,7 @@ Format spec + drift gate: `architecture/README.md`.
 
 <!-- ARCH_COMPONENTS_START -->
 <!-- run: python3 scripts/architecture_diagram/generate.py -->
-**29 agents · 59 skills · 514 scripts · 9 hooks** (auto-discovered e5c5fc0a)
+**29 agents · 59 skills · 516 scripts · 9 hooks** (auto-discovered 7b27ac51)
 
 <details><summary>agents</summary>
 
@@ -297,6 +297,8 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/host_model_map.py`
 - `scripts/hostile_input_gate.py`
 - `scripts/ibr_quickpass.py`
+- `scripts/idle_watch.py`
+- `scripts/idle_wave.py`
 - `scripts/import_manifest_lint.py`
 - `scripts/index_retention.py`
 - `scripts/infer_risk_surface.py`
