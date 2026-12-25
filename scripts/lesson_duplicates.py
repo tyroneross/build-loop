@@ -65,8 +65,10 @@ def _captured_sentence(path: Path) -> str | None:
     head, sep, body = text[4:].partition("\n---\n")
     if not sep or not _CAPTURE_RE.search(head):
         return None
-    first = body.strip().split("\n\n", 1)[0]
-    return " ".join(first.lower().split())
+    # The lesson is everything above the evidence or the closing sentence; a
+    # lesson may itself hold a blank line, and two that differ below it are not copies.
+    lesson = re.split(r"\n\s*\n(?=Evidence excerpt:|Observed in a session on )", body.strip(), maxsplit=1)[0]
+    return " ".join(lesson.lower().split())
 
 
 def find_groups(root: Path) -> list[dict]:

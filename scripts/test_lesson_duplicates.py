@@ -62,13 +62,22 @@ def test_different_lessons_sharing_a_truncated_slug_are_not_merged(tmp_path: Pat
     root = tmp_path / "store"
     name = "lesson-2026-10-0{}-the-report-states-a-verified-fact-about-how-the-system-behav.md"
     head = CAPTURED.split("Body.")[0]
-    _lesson(root, "a", "2026-10-01-" + name.format(1), head + "The report states a fact: teams use spaces.\n\nObserved.\n")
-    _lesson(root, "b", "2026-10-02-" + name.format(2), head + "The report states a fact: 2 of 9 swaps measured.\n\nObserved.\n")
-    _lesson(root, "c", "2026-10-03-" + name.format(3), head + "The report states a fact:  2 of 9 swaps\nmeasured.\n\nObserved later.\n")
+    _lesson(root, "a", "2026-10-01-" + name.format(1), head + "The report states a fact: teams use spaces.\n\nObserved in a session on 2026-10-01. Evidence: a\n")
+    _lesson(root, "b", "2026-10-02-" + name.format(2), head + "The report states a fact: 2 of 9 swaps measured.\n\nObserved in a session on 2026-10-02. Evidence: b\n")
+    _lesson(root, "c", "2026-10-03-" + name.format(3), head + "The report states a fact:  2 of 9 swaps\nmeasured.\n\nObserved in a session on 2026-10-03. Evidence: c\n")
     groups = ld.find_groups(root)
     assert len(groups) == 1
     assert groups[0]["keep"].startswith("projects/b/")
     assert [c.split("/")[1] for c in groups[0]["copies"]] == ["c"]
+
+
+def test_lessons_that_differ_below_a_blank_line_are_not_copies(tmp_path: Path) -> None:
+    root = tmp_path / "store"
+    head = CAPTURED.split("Body.")[0]
+    tail = "\n\nObserved in a session on 2026-10-01.\n"
+    _lesson(root, "a", "2026-10-01-lesson-2026-10-01-hooks-time-out.md", head + "Hooks time out.\n\nIt breaks on Linux." + tail)
+    _lesson(root, "b", "2026-10-02-lesson-2026-10-02-hooks-time-out.md", head + "Hooks time out.\n\nIt works on macOS." + tail)
+    assert ld.find_groups(root) == []
 
 
 def test_plan_command_changes_nothing(tmp_path: Path, capsys) -> None:
