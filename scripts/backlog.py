@@ -51,6 +51,7 @@ import datetime as _dt
 import json
 import os
 import re
+import shlex
 import secrets
 import subprocess
 import sys
@@ -1889,7 +1890,8 @@ def cmd_update(args: argparse.Namespace) -> dict[str, Any]:
     # lists the item in prose instead (retro BUIL-BACKLOG-m4rr77bj3k1fqj7m3vn2g).
     if bucket is None and new_type is not None and (new_type == "decision") != (old_type == "decision"):
         next_bucket = "decision" if new_type == "decision" else "planned"
-    command = f"backlog.py update {args.id} --repo {repo}"
+    command = (f"python3 {shlex.quote(str(Path(__file__).resolve()))} update {args.id} "
+               f"--repo {shlex.quote(str(repo))}")
     if next_bucket == "decision" and next_type != "decision":
         raise ValueError(
             f"bucket decision requires type decision; this item is type {next_type}. "
@@ -1899,11 +1901,17 @@ def cmd_update(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError(
             f"a decision item stays in bucket decision. To move it to {next_bucket}, give it "
             f"another type ({others}), for example: {command} --type fix --bucket {next_bucket}")
-    if next_type == "decision" and old_type != "decision" \
-            and (repo / ".build-loop" / "queue" / f"{args.id}.md").exists():
+    # `promote` writes a queue receipt and sets in-progress. A normal receipt
+    # sits in this repo; an initiative's sits in its worktree, which the item
+    # does not record, so in-progress is the signal that covers both.
+    if next_type == "decision" and old_type != "decision" and (
+            next_status == "in-progress"
+            or (repo / ".build-loop" / "queue" / f"{args.id}.md").exists()):
         raise ValueError(
-            f"{args.id} is already promoted: .build-loop/queue/{args.id}.md exists, and a "
-            f"decision item cannot sit in the execution queue. Remove that queue file first.")
+            f"{args.id} is in progress or promoted, and a decision item cannot sit in the "
+            f"execution queue. Remove its queue receipt (.build-loop/queue/{args.id}.md in "
+            f"this repo, or in the initiative's worktree), then run: "
+            f"{command} --type decision --status open")
     changed = (old_status, old_bucket, old_workstream, old_type) != (
         next_status, next_bucket, next_workstream, next_type
     )
