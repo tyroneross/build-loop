@@ -99,6 +99,7 @@ CATEGORY_KEYWORDS = [
                       "subagent envelope", "subagent_result", "heartbeat",
                       "incomplete build", "run_id provenance",
                       "stop hook annotation",
+                      "idle-next-move",
                       # Self-recursion / dogfood signals:
                       "self-recursive", "self_recursive", "dogfood",
                       "drift", "manifest version", "working-copy branch",
