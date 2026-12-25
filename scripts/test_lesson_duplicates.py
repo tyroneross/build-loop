@@ -58,6 +58,19 @@ def test_hand_written_lessons_sharing_a_slug_are_left_alone(tmp_path: Path) -> N
     assert "verify-actual-state" not in slugs
 
 
+def test_different_lessons_sharing_a_truncated_slug_are_not_merged(tmp_path: Path) -> None:
+    root = tmp_path / "store"
+    name = "lesson-2026-10-0{}-the-report-states-a-verified-fact-about-how-the-system-behav.md"
+    head = CAPTURED.split("Body.")[0]
+    _lesson(root, "a", "2026-10-01-" + name.format(1), head + "The report states a fact: teams use spaces.\n\nObserved.\n")
+    _lesson(root, "b", "2026-10-02-" + name.format(2), head + "The report states a fact: 2 of 9 swaps measured.\n\nObserved.\n")
+    _lesson(root, "c", "2026-10-03-" + name.format(3), head + "The report states a fact:  2 of 9 swaps\nmeasured.\n\nObserved later.\n")
+    groups = ld.find_groups(root)
+    assert len(groups) == 1
+    assert groups[0]["keep"].startswith("projects/b/")
+    assert [c.split("/")[1] for c in groups[0]["copies"]] == ["c"]
+
+
 def test_plan_command_changes_nothing(tmp_path: Path, capsys) -> None:
     root = _store(tmp_path)
     before = _files(root)

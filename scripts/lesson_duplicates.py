@@ -12,11 +12,20 @@ several files. On 2026-12-24 the owner's store held 1,211 such copies among
     lesson_duplicates.py apply [--root <store>] --log <file> moves copies
 
 Only files the capture wrote (`source_run_id: capture-...`) are considered, so a
-hand-written lesson is never touched. Within a group the earliest capture is
-kept; on a tie a named project wins over `_unscoped`. `apply` deletes nothing:
-each copy moves to `archive/lesson-duplicates/<its original path>` and every
-move is appended to the log, which is enough to move it back. Rebuild the
-store's indexes after applying.
+hand-written lesson is never touched. Two files are copies only when their slug
+AND their lesson sentence match: slugs stop at 60 characters, so different
+lessons that open with the same words share one. Within a group the earliest
+capture is kept; on a tie a named project wins over `_unscoped`. `apply` deletes
+nothing: each copy moves to `archive/lesson-duplicates/<its original path>` and
+every move is appended to the log, which is enough to move it back.
+
+After `apply`, in the store, run these and commit the removals, `archive/` and
+`indexes/` together (apply commits nothing, and the indexes still name the
+moved files until rebuilt):
+
+    python3 scripts/rebuild_memory_indexes.py
+    python3 scripts/rebuild_memory_indexes.py --check
+    python3 scripts/validate_memory_store.py --strict
 
 Exit codes: 0 done, 1 a move failed (the log names what did move), 2 bad input.
 """
@@ -45,27 +54,35 @@ def _lanes(root: Path) -> list[Path]:
     return [lane for lane in lanes if lane.is_dir()]
 
 
-def _is_capture(path: Path) -> bool:
+def _captured_sentence(path: Path) -> str | None:
+    """The lesson sentence of a capture-written file, normalized; None for any other file."""
     try:
-        with path.open(encoding="utf-8", errors="replace") as handle:
-            return bool(_CAPTURE_RE.search(handle.read(2000)))
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return False
+        return None
+    if not text.startswith("---\n"):
+        return None
+    head, sep, body = text[4:].partition("\n---\n")
+    if not sep or not _CAPTURE_RE.search(head):
+        return None
+    first = body.strip().split("\n\n", 1)[0]
+    return " ".join(first.lower().split())
 
 
 def find_groups(root: Path) -> list[dict]:
     """Group captured lessons by slug. Each group lists the file to keep and its copies."""
-    by_slug: dict[str, list[tuple[str, int, str, Path]]] = {}
+    by_slug: dict[tuple[str, str], list[tuple[str, int, str, Path]]] = {}
     for lane in _lanes(root):
         for path in lane.glob("*.md"):
             match = _NAME_RE.match(path.name)
-            if not match or not _is_capture(path):
+            sentence = _captured_sentence(path) if match else None
+            if sentence is None:
                 continue
             rel = path.relative_to(root)
             unscoped = 1 if "_unscoped" in rel.parts else 0
-            by_slug.setdefault(match["slug"], []).append((match[1], unscoped, rel.as_posix(), path))
+            by_slug.setdefault((match["slug"], sentence), []).append((match[1], unscoped, rel.as_posix(), path))
     groups = []
-    for slug, files in sorted(by_slug.items()):
+    for (slug, _sentence), files in sorted(by_slug.items()):
         if len(files) < 2:
             continue
         files.sort(key=lambda row: row[:3])
@@ -97,6 +114,7 @@ def apply_plan(root: Path, groups: list[dict], log_path: Path) -> tuple[int, int
                 moved += 1
                 log.write(json.dumps({"from": rel, "to": (ARCHIVE_REL / rel).as_posix(),
                                       "kept": group["keep"]}) + "\n")
+                log.flush()
     return moved, failed
 
 
