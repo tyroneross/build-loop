@@ -16,7 +16,7 @@ Format spec + drift gate: `architecture/README.md`.
 
 <!-- ARCH_COMPONENTS_START -->
 <!-- run: python3 scripts/architecture_diagram/generate.py -->
-**29 agents · 59 skills · 514 scripts · 9 hooks** (auto-discovered e5c5fc0a)
+**29 agents · 59 skills · 502 scripts · 9 hooks** (auto-discovered 9d0a69b6)
 
 <details><summary>agents</summary>
 
@@ -142,7 +142,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/app_pulse/revision.py`
 - `scripts/append_milestone.py`
 - `scripts/append_run.py`
-- `scripts/apple_sourcekit_triage.py`
 - `scripts/architecture_diagram/comments_to_backlog.py`
 - `scripts/architecture_diagram/drift_lint.py`
 - `scripts/architecture_diagram/generate.py`
@@ -205,7 +204,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/closeout/status.py`
 - `scripts/closeout_baton.py`
 - `scripts/codex_hook_trust_check.py`
-- `scripts/codex_preflight.py`
 - `scripts/collapse_run.py`
 - `scripts/collision_scan.py`
 - `scripts/commit_state_check.py`
@@ -250,7 +248,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/detect_runtime_server.py`
 - `scripts/detect_self_recursive.py`
 - `scripts/dev-tools/experiment_metrics.py`
-- `scripts/dispatch_brief_lint.py`
 - `scripts/dispatch_fallback.py`
 - `scripts/dispatch_identity.py`
 - `scripts/dispatch_prompt_lint.py`
@@ -262,7 +259,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/effort_plan.py`
 - `scripts/embed_backend.py`
 - `scripts/embed_daemon.py`
-- `scripts/enforce_canonical_memory.py`
 - `scripts/enforce_retro_signals.py`
 - `scripts/exec_state.py`
 - `scripts/execution_profile.py`
@@ -319,7 +315,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/lessons_index/ingest.py`
 - `scripts/lessons_index/query.py`
 - `scripts/lessons_index/schema.py`
-- `scripts/list_projects.py`
 - `scripts/load_current.py`
 - `scripts/load_gate.py`
 - `scripts/log_decision.py`
@@ -355,7 +350,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/memory_index.py`
 - `scripts/memory_locator.py`
 - `scripts/memory_rank.py`
-- `scripts/memory_rank_eval.py`
 - `scripts/memory_receipt_report.py`
 - `scripts/memory_reconcile.py`
 - `scripts/memory_save.py`
@@ -367,7 +361,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/memory_writer.py`
 - `scripts/merge_risk.py`
 - `scripts/merged_worktree_sweep.py`
-- `scripts/mermaid_render.py`
 - `scripts/methodology_drift_lint.py`
 - `scripts/metric_runner.py`
 - `scripts/migrate_add_chunk_context_column.py`
@@ -378,7 +371,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/migrate_project_identity.py`
 - `scripts/migrate_project_memory.py`
 - `scripts/migrate_reembed_to_bgem3.py`
-- `scripts/migrate_state_schema.py`
 - `scripts/model_availability_store.py`
 - `scripts/model_index.py`
 - `scripts/model_overrides.py`
@@ -443,7 +435,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/rally_point/lifecycle.py`
 - `scripts/rally_point/liveness.py`
 - `scripts/rally_point/mece_gate.py`
-- `scripts/rally_point/orphan_notice.py`
 - `scripts/rally_point/payload_codec.py`
 - `scripts/rally_point/peer_collision.py`
 - `scripts/rally_point/post.py`
@@ -469,7 +460,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/reference_capture/capture.py`
 - `scripts/reference_capture/horizons.py`
 - `scripts/reference_capture/staleness.py`
-- `scripts/reference_graph_orphans.py`
 - `scripts/reference_pointer_lint.py`
 - `scripts/regenerate_knowledge_index.py`
 - `scripts/registry_lag.py`
@@ -532,7 +522,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/self_review/output.py`
 - `scripts/self_review/selfscan.py`
 - `scripts/semantic_index/__init__.py`
-- `scripts/semantic_index/_bench_hybrid.py`
 - `scripts/semantic_index/backfill.py`
 - `scripts/semantic_index/hybrid.py`
 - `scripts/session_start_hook_command.py`
@@ -543,7 +532,6 @@ Format spec + drift gate: `architecture/README.md`.
 - `scripts/stale_context_check.py`
 - `scripts/stamp_skill_frontmatter.py`
 - `scripts/state_finalize.py`
-- `scripts/status_refresh.py`
 - `scripts/stop_closeout.py`
 - `scripts/stranger_test_check.py`
 - `scripts/supersede_decision.py`
