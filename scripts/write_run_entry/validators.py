@@ -633,15 +633,29 @@ def cross_vendor_present(
     return ok
 
 
-def review_completeness_error(entry: dict, scope: str) -> str | None:
+def _audit_skip_refusal(entry: dict, workdir: Path | None) -> str | None:
+    """Shared rule in owed_verification; an unavailable rule refuses the skip."""
+    try:
+        from owed_verification import audit_skip_refusal
+
+        return audit_skip_refusal(entry, workdir, entry.get("diff_range") or "unknown")
+    except Exception as exc:  # noqa: BLE001
+        return f"the skip rule could not run: {exc!r}"
+
+
+def review_completeness_error(
+    entry: dict, scope: str, workdir: Path | None = None
+) -> str | None:
     """Return an error message when a build-scope code-touching pass lacks the auditor.
 
     The gap this closes (bl-enforce-independent-auditor-dispatch): an orchestrator
     can substitute inline self-reasoning for a real `independent-auditor` dispatch,
     and nothing fails — an empty/inline-only auditor record reaches Report-G on
     shipped code. Rule: a `pass` outcome on a `scope=build` run that touched files
-    MUST carry a real independent-auditor verdict. Returns None when satisfied or
-    when the rule does not apply (non-build scope, no files, non-pass outcome).
+    MUST carry a real independent-auditor verdict, or a recorded skip that
+    `owed_verification.audit_skip_refusal` confirms is trivial. Returns None when
+    satisfied or when the rule does not apply (non-build scope, no files,
+    non-pass outcome).
     """
     if scope != "build":
         return None
@@ -649,12 +663,16 @@ def review_completeness_error(entry: dict, scope: str) -> str | None:
         return None
     if not entry.get("filesTouched"):
         return None
-    if not auditor_present(entry.get("judge_decisions")):
+    if auditor_present(entry.get("judge_decisions")):
+        return None
+    refusal = _audit_skip_refusal(entry, workdir)
+    if refusal is not None:
         return (
             "review incomplete: a build-scope run that touched code cannot record "
             "outcome=pass without a real independent-auditor verdict in "
             "judge_decisions[] (inline self-audit is not a substitute). Re-dispatch "
             "the independent-auditor at build scope before Report. "
+            f"Trivial-run skip not accepted: {refusal}. "
             "See bl-enforce-independent-auditor-dispatch."
         )
     return None

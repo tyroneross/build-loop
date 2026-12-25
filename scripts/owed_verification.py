@@ -719,6 +719,136 @@ def _own_run_decisions(record: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+# Configuration, scripts and hidden files (CI, deploy, hooks, containers) can run
+# with credentials. Named by shape, not by tool: a list of tools always misses one.
+_NEVER_TRIVIAL_SUFFIXES = {
+    "", ".yml", ".yaml", ".toml", ".json", ".sh", ".bash", ".zsh", ".ps1", ".mk", ".cfg", ".ini",
+}
+
+
+def _runs_or_configures(path: str) -> bool:
+    p = Path(path)
+    return (
+        any(part.startswith(".") for part in p.parts)
+        or p.suffix.lower() in _NEVER_TRIVIAL_SUFFIXES
+        or p.name.lower().startswith(("dockerfile", "jenkinsfile", "makefile"))
+    )
+
+
+_PASSING_VERDICTS = {"yay", "approve", "approved", "pass"}
+
+
+def audit_skip_refusal(
+    record: dict[str, Any], workdir: Path | None, diff_range: str = "unknown"
+) -> str | None:
+    """Why this run may NOT close without an independent audit; None when it may.
+
+    Owner decision 2026-12-25: a trivial run may be recorded as passed without
+    an audit when the skip and its reason are on the record. The harness block
+    carries both (`review_profile: "skip"`, `review_skip_reason`), but the claim
+    alone buys nothing: the `skip` profile is re-derived here from the run's
+    WHOLE diff. A caller-chosen range, later commits and uncommitted work could
+    each hide the real change, so the range must run from `preBuildSha` to HEAD
+    on a clean tree. Anything unmeasurable refuses: the fallback is the audit.
+    """
+    harness = record.get("harness")
+    if not isinstance(harness, dict) or harness.get("review_profile") != "skip":
+        return "the run record does not claim harness.review_profile='skip'"
+    reason = harness.get("review_skip_reason")
+    if not isinstance(reason, str) or not reason.strip():
+        return "harness.review_skip_reason is missing or blank"
+    if workdir is None:
+        return "there is no repository to measure the diff in"
+    workdir = Path(workdir)
+    state = _read_json(workdir / STATE_RELPATH)
+    state = state if isinstance(state, dict) else {}
+    execution = state.get("execution")
+    execution = execution if isinstance(execution, dict) else {}
+
+    if _risk_surface_record(record, workdir, diff_range):
+        return "the run is flagged riskSurfaceChange"
+    if _explicit_cross_vendor_flag(record):
+        return "the run recorded cross_vendor_required=true"
+    recorded = execution.get("resourceProfile")
+    if isinstance(recorded, dict) and recorded.get("execution_profile") in ("standard", "high"):
+        # Profiles never demote during a run (resource-aware-execution.md).
+        return f"this run was already profiled {recorded['execution_profile']!r}"
+
+    base = _rev_parse(workdir, str(state.get("preBuildSha") or ""))
+    head = _rev_parse(workdir, "HEAD")
+    if not base or not head:
+        return "state.json has no usable preBuildSha, so the whole change cannot be measured"
+    whole = f"{base}..{head}"
+    top = _git_lines(workdir, "rev-parse", "--show-toplevel")
+    if not top or Path(top[0]).resolve() != workdir.resolve():
+        return "the workdir is not the repository root, so changes elsewhere would be missed"
+    refusal = _review_already_engaged(record, workdir, whole)
+    if refusal:
+        return refusal
+    if _resolve_range(workdir, diff_range) != whole:
+        return f"the recorded range is not the whole run ({whole})"
+    dirty = _git_lines(workdir, "status", "--porcelain", "--untracked-files=all",
+                       "--ignore-submodules=none", "--",
+                       ".", ":(exclude).build-loop", ":(exclude).rally")
+    if dirty is None or dirty:
+        return "the working tree has uncommitted changes the diff does not include"
+    lines = _git_loc_delta(workdir, whole)
+    raw = _git_lines(workdir, "diff", "--raw", "--no-renames", "--ignore-submodules=none", whole)
+    if not lines or not raw:
+        return f"the diff {whole!r} could not be measured"
+    if any("160000" in " ".join(row.split()[:2]) for row in raw):
+        return "the diff moves a submodule, whose own changes are not measured"
+    files = sorted({*(row.split("\t", 1)[1] for row in raw),
+                    *(str(f) for f in record.get("filesTouched") or [])})
+    if any(_runs_or_configures(f) for f in files):
+        return "the diff changes configuration, a script or a hidden file"
+    try:
+        import review_trigger  # noqa: WPS433
+    except Exception as exc:  # noqa: BLE001
+        return f"the review profile could not be derived: {exc!r}"
+    # The whole state is what Sub-step A profiles. The trigger blocks are also
+    # read alone, so one source's false cannot hide another's true.
+    for source in (state, *(c.get("triggers") for c in (record, state, execution))):
+        context = {**(source if isinstance(source, dict) else {}), "lines_changed": lines}
+        profile = review_trigger.build_profile(context, files)
+        if profile["execution_profile"] != "skip":
+            return (f"the measured diff is {profile['execution_profile']!r}, not trivial: "
+                    + ", ".join(profile["reasons"]))
+    return None
+
+
+def _review_already_engaged(record: dict[str, Any], workdir: Path, whole: str) -> str | None:
+    """A requested, owed or rejecting review can never be skipped afterwards."""
+    run_id = str(record.get("run_id") or "")
+    manifest = load_manifest(workdir)
+    if manifest is not None:
+        rows, _ = _load_debts(manifest)
+        if manifest.get("_malformed") or any(str(d.get("run_id") or "") == run_id for d in rows):
+            return "this run already owes a review"
+    path = workdir / JUDGE_DECISIONS_RELPATH
+    data = _read_json(path)
+    if isinstance(data, dict):
+        owner = data.get("run_id")
+        data = data.get("decisions", data.get("judge_decisions"))
+        if owner and isinstance(data, list):
+            data = [{"run_id": owner, **d} for d in data if isinstance(d, dict)]
+    if path.exists() and not isinstance(data, list):
+        return f"{JUDGE_DECISIONS_RELPATH} is unreadable"
+    # Reviewers do not always stamp run_id, so an unstamped entry counts here.
+    for item in [*(record.get("judge_decisions") or []), *(data or [])]:
+        if not isinstance(item, dict):
+            continue
+        same_diff = _normalise_range(workdir, str(item.get("diff_range") or "")) == whole
+        if str(item.get("run_id") or run_id) != run_id and not same_diff:
+            continue
+        judge = str(item.get("judge_id") or "unnamed judge")
+        if str(item.get("verdict") or "").strip().lower() not in _PASSING_VERDICTS:
+            return f"{judge} has an unresolved verdict that may belong to this run"
+        if item.get("run_id") and "independent-auditor" in judge:
+            return "an independent audit already returned for this run; record its verdict"
+    return None
+
+
 def owed_reason_for_record(
     record: dict[str, Any],
     workdir: Path | None = None,
@@ -791,6 +921,8 @@ def owed_reason_for_record(
         )
 
     if record.get("filesTouched"):
+        if audit_skip_refusal(record, workdir, diff_range) is None:
+            return None
         harness = record.get("harness")
         if isinstance(harness, dict) and harness.get("structure") == "direct":
             if harness.get("review_profile") == "skip" and not strict:
@@ -1002,6 +1134,20 @@ def _git_loc_delta(workdir: Path, diff_range: str) -> int | None:
             if token.isdigit():
                 total += int(token)
     return total or None
+
+
+def _git_lines(workdir: Path, *args: str) -> list[str] | None:
+    """Output lines of a read-only git command, or None when it fails."""
+    import subprocess  # noqa: WPS433
+
+    try:
+        out = subprocess.run(
+            ["git", "-c", "core.quotePath=false", "-C", str(workdir), *args],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    return out.stdout.splitlines() if out.returncode == 0 else None
 
 
 def _derived_cross_vendor_flag(

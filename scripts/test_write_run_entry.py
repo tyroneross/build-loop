@@ -774,6 +774,199 @@ class ReviewCompletenessGateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, msg=result.stderr)
 
 
+class TrivialRunSkipTests(unittest.TestCase):
+    """Owner decision 2026-12-25: a recorded, re-measured trivial skip may pass."""
+
+    SKIP = {"review_profile": "skip", "review_skip_reason": "one-line wording fix"}
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.workdir = Path(self.tmp.name)
+        self.manifest = self.workdir / ".build-loop" / "owed-verification.json"
+        self.state = self.workdir / ".build-loop" / "state.json"
+        self.state.parent.mkdir()
+        self._git("init", "-q")
+        (self.workdir / "notes.py").write_text("old\n")
+        self.base = self._commit()
+        self._set_state()
+
+    def _set_state(self, **extra) -> None:
+        self.state.write_text(json.dumps({"preBuildSha": self.base, **extra}))
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+            cwd=self.workdir, check=True, capture_output=True, text=True).stdout.strip()
+
+    def _commit(self) -> str:
+        self._git("add", "--", ".", ":!.build-loop")
+        self._git("commit", "-qm", "c")
+        return self._git("rev-parse", "HEAD")
+
+    def _change(self, name: str = "notes.py", text: str = "new\n") -> None:
+        path = self.workdir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        self._commit()
+
+    def _close(self, harness: dict | None = None, *extra: str, files: str = "notes.py"):
+        hj = self.workdir / ".build-loop" / "harness.json"
+        hj.write_text(json.dumps(self.SKIP if harness is None else harness))
+        return run(["--workdir", str(self.workdir), "--goal", "g", "--run-id", "run_t",
+                    "--outcome", "pass", "--scope", "build", "--files-touched", files,
+                    "--diff-range", f"{self.base}..HEAD", "--harness-json", str(hj), *extra])
+
+    def _assert_refused(self, result, why: str) -> None:
+        self.assertEqual(result.returncode, 3, msg=result.stderr)
+        self.assertIn(why, result.stderr)
+
+    def test_trivial_skip_with_reason_passes_and_owes_nothing(self) -> None:
+        self._change()
+        result = self._close()
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        row = json.loads(self.state.read_text())["runs"][-1]
+        self.assertEqual(row["outcome"], "pass")
+        self.assertEqual(row["harness"]["review_skip_reason"], self.SKIP["review_skip_reason"])
+        self.assertFalse(self.manifest.exists())
+
+    def test_skip_needs_the_claim_and_a_reason(self) -> None:
+        self._change()
+        self._assert_refused(self._close({"review_profile": "skip"}), "review_skip_reason")
+        self._assert_refused(self._close({**self.SKIP, "review_skip_reason": "  "}), "review_skip_reason")
+        self._assert_refused(self._close({"review_skip_reason": "x"}), "review_profile")
+
+    def test_large_single_file_is_refused(self) -> None:
+        self._change(text="x\n" * 25)
+        self._assert_refused(self._close(), "loc_delta")
+
+    def test_understated_file_list_is_refused(self) -> None:
+        (self.workdir / "other.py").write_text("y\n")
+        self._change()
+        self._assert_refused(self._close(files="notes.py"), "multi_file")
+
+    def test_risky_path_is_refused(self) -> None:
+        self._change("src/auth/session.py", "x\n")
+        self._assert_refused(self._close(files="src/auth/session.py"), "'high'")
+
+    def test_flagged_run_is_refused(self) -> None:
+        self._change()
+        for state, why in (
+            ({"triggers": {"riskSurfaceChange": True}}, "riskSurfaceChange"),
+            ({"nonTrivial": True}, "non_trivial"),
+            ({"execution": {"resourceProfile": {"execution_profile": "standard"}}}, "standard"),
+        ):
+            with self.subTest(why=why):
+                self._set_state(**state)
+                self._assert_refused(self._close(), why)
+
+    def test_empty_diff_is_refused(self) -> None:
+        self._assert_refused(self._close(), "could not be measured")
+
+    def test_range_that_omits_part_of_the_run_is_refused(self) -> None:
+        self._change(text="x\n" * 300)
+        mid = self._git("rev-parse", "HEAD")
+        self._change(text="x\n" * 301)
+        self._assert_refused(self._close(None, "--diff-range", f"{mid}..HEAD"), "whole run")
+
+    def test_reused_range_after_more_commits_is_refused(self) -> None:
+        self._change()
+        self.assertEqual(self._close().returncode, 0)
+        self._change(text="x\n" * 300)
+        result = run(["--workdir", str(self.workdir), "--goal", "g", "--run-id", "run_t",
+                      "--outcome", "pass", "--scope", "build", "--files-touched", "notes.py",
+                      "--harness-json", str(self.workdir / ".build-loop" / "harness.json")])
+        self._assert_refused(result, "whole run")
+
+    def test_uncommitted_work_is_refused(self) -> None:
+        self._change()
+        (self.workdir / "new_auth.py").write_text("x\n")
+        self._assert_refused(self._close(), "uncommitted")
+
+    def test_missing_build_start_is_refused(self) -> None:
+        self._change()
+        self.state.unlink()
+        self._assert_refused(self._close(), "preBuildSha")
+
+    def test_config_scripts_and_hidden_files_are_refused(self) -> None:
+        sys.path.insert(0, str(HERE))
+        import owed_verification as ov
+
+        for name in (".github/workflows/deploy.yml", "Dockerfile.prod", "Jenkinsfile",
+                     "docker-compose.yml", "fly.toml", "Makefile", ".husky/pre-commit", "deploy.sh"):
+            with self.subTest(name=name):
+                self.assertTrue(ov._runs_or_configures(name))
+        self.assertFalse(ov._runs_or_configures("src/notes.py"))
+        self._change("deploy.sh", "x\n")
+        self._assert_refused(self._close(files="deploy.sh"), "a script")
+
+    def test_subfolder_workdir_is_refused(self) -> None:
+        self._change("pkg/a.py", "x\n")
+        (self.workdir / "new_auth.py").write_text("x\n")
+        pkg = self.workdir / "pkg"
+        (pkg / ".build-loop").mkdir()
+        (pkg / ".build-loop" / "state.json").write_text(self.state.read_text())
+        self._assert_refused(
+            self._close(None, "--workdir", str(pkg), files="pkg/a.py"), "repository root")
+
+    def test_hidden_submodule_move_is_refused(self) -> None:
+        def pin(sha: str) -> None:
+            self._git("update-index", "--add", "--cacheinfo", f"160000,{sha},vendor")
+            self._git("commit", "-qm", "sub")
+        (self.workdir / ".gitmodules").write_text(
+            '[submodule "vendor"]\n\tpath = vendor\n\turl = ./v\n\tignore = all\n')
+        self._commit()
+        (self.workdir / "vendor").mkdir()
+        pin(self.base)
+        self.base = self._git("rev-parse", "HEAD")
+        self._set_state()
+        (self.workdir / "notes.py").write_text("new\n")
+        self._git("add", "notes.py")
+        pin(self.base)
+        self._assert_refused(self._close(), "submodule")
+
+    def test_submodule_move_is_refused(self) -> None:
+        self._git("update-index", "--add", "--cacheinfo", f"160000,{self.base},vendor")
+        self._git("commit", "-qm", "sub")
+        (self.workdir / "vendor").mkdir()
+        self._assert_refused(self._close(files="vendor"), "submodule")
+
+    def test_requested_owed_or_rejecting_review_cannot_be_skipped(self) -> None:
+        self._change()
+        judges = self.workdir / ".build-loop" / "judge-decisions.json"
+        for entry in (
+            {"judge_id": "independent-auditor", "run_id": "run_t", "verdict": "nay"},
+            {"judge_id": "independent-auditor", "verdict": "nay"},
+            {"judge_id": "independent-auditor-hook", "run_id": "run_t", "verdict": "pending"},
+            {"judge_id": "security-reviewer", "run_id": "run_t", "verdict": "nay"},
+        ):
+            with self.subTest(entry=entry):
+                judges.write_text(json.dumps([entry]))
+                self._assert_refused(self._close(), "unresolved verdict")
+        whole = f"{self.base}..{self._git('rev-parse', 'HEAD')}"
+        judges.write_text(json.dumps(
+            [{"judge_id": "x", "run_id": "other", "verdict": "nay", "diff_range": whole}]))
+        self._assert_refused(self._close(), "unresolved verdict")
+        judges.write_text(json.dumps(
+            {"run_id": "other", "judge_decisions": [{"judge_id": "x", "verdict": "nay"}]}))
+        self.manifest.write_text(json.dumps({"run_id": "run_t", "owed": ["independent-auditor"],
+            "debts": [{"verifier": "independent-auditor", "run_id": "run_t", "diff_range": "a..b"}]}))
+        self._assert_refused(self._close(), "already owes")
+        self.manifest.unlink()
+        self.assertEqual(self._close().returncode, 0)
+
+    def test_later_larger_diff_rearms_the_audit(self) -> None:
+        self._change()
+        self.assertEqual(self._close().returncode, 0)
+        self._change(text="x\n" * 25)
+        result = self._close(None, "--outcome", "partial")
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertIn("independent-auditor", json.loads(self.manifest.read_text())["owed"])
+
+
 class AdditiveOptionalFieldsTests(unittest.TestCase):
     """oracle_completeness (B1) + models/harness (C) — additive + optional."""
 

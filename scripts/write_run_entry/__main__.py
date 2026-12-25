@@ -78,7 +78,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Review scope of this run. 'build' enables the review-completeness gate: "
             "a pass that touched code must carry a real independent-auditor verdict "
-            "in judge_decisions[] (exit 3 if absent). Default 'none' = no gate."
+            "in judge_decisions[], or a trivial-run skip with its reason in "
+            "--harness-json (exit 3 otherwise). Default 'none' = no gate."
         ),
     )
     p.add_argument("--phases-json", default=None, help="Per-phase status dict as JSON string")
@@ -453,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     # real independent-auditor verdict. Fails the run entry (exit 3) so the
     # orchestrator re-dispatches the auditor before Report rather than recording an
     # inline-only/empty auditor record on shipped code.
-    gate_error = review_completeness_error(entry, args.scope)
+    gate_error = review_completeness_error(entry, args.scope, workdir)
     if gate_error is not None:
         log(f"review-completeness gate: {gate_error}")
         return 3
