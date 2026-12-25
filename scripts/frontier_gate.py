@@ -72,12 +72,12 @@ one is read off a file on disk.
   synthesis_density   (corroborating)
       `.build-loop/state.json` synthesisDensity > 5. Accepts both the canonical
       Phase 1 Assess dict shape `{count, escalated, reason}` and a bare int,
-      matching `judgment_gate.py`. Read from the latest `runs[]` record when
-      present, else from the top level.
+      matching `judgment_gate.py`. The higher of the latest `runs[]` record and
+      the top level.
 
   risk_surface_change (corroborating)
-      `.build-loop/state.json` `triggers.riskSurfaceChange` (latest run record
-      first, then top level; a bare `riskSurfaceChange` key is also honored).
+      `.build-loop/state.json` `triggers.riskSurfaceChange` (true when either
+      the latest run record or the top level says so; a bare `riskSurfaceChange` key is also honored).
 
 Deciding signals measure the gating property itself (coupling). Corroborating
 signals measure how hard THIS run's planning is; they escalate but never decide
@@ -335,6 +335,7 @@ def _synthesis_density(state: dict) -> tuple[int | None, str]:
     Accepts the canonical Phase 1 Assess dict `{count, escalated, reason}` and a
     bare int — the two shapes writers actually produce (see judgment_gate.py).
     """
+    best: tuple[int | None, str] | None = None
     for scope, blob in (("runs[-1]", _latest_run(state)), ("top-level", state)):
         if "synthesisDensity" not in blob:
             continue
@@ -342,20 +343,31 @@ def _synthesis_density(state: dict) -> tuple[int | None, str]:
         if isinstance(raw, dict):
             raw = raw.get("count")
         try:
-            return int(raw), f".build-loop/state.json {scope} synthesisDensity"
+            found = (int(raw), f".build-loop/state.json {scope} synthesisDensity")
         except (TypeError, ValueError):
-            return None, f".build-loop/state.json {scope} synthesisDensity (unreadable)"
-    return None, ".build-loop/state.json synthesisDensity (absent)"
+            found = (None, f".build-loop/state.json {scope} synthesisDensity (unreadable)")
+        # The higher wins: during planning runs[-1] is usually the PREVIOUS run,
+        # so its value must not hide the current run's top-level one.
+        if best is None or (found[0] is not None and (best[0] is None or found[0] > best[0])):
+            best = found
+    return best or (None, ".build-loop/state.json synthesisDensity (absent)")
 
 
 def _risk_surface_change(state: dict) -> tuple[bool | None, str]:
+    found: tuple[bool | None, str] = (None, ".build-loop/state.json triggers.riskSurfaceChange (absent)")
     for scope, blob in (("runs[-1]", _latest_run(state)), ("top-level", state)):
         triggers = blob.get("triggers")
         if isinstance(triggers, dict) and "riskSurfaceChange" in triggers:
-            return bool(triggers["riskSurfaceChange"]), f".build-loop/state.json {scope} triggers.riskSurfaceChange"
-        if "riskSurfaceChange" in blob:
-            return bool(blob["riskSurfaceChange"]), f".build-loop/state.json {scope} riskSurfaceChange"
-    return None, ".build-loop/state.json triggers.riskSurfaceChange (absent)"
+            value, key = bool(triggers["riskSurfaceChange"]), "triggers.riskSurfaceChange"
+        elif "riskSurfaceChange" in blob:
+            value, key = bool(blob["riskSurfaceChange"]), "riskSurfaceChange"
+        else:
+            continue
+        if value or found[0] is None:  # either source saying yes is enough
+            found = (value, f".build-loop/state.json {scope} {key}")
+        if value:
+            break
+    return found
 
 
 # ---------------------------------------------------------------------------

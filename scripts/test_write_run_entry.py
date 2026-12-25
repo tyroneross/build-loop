@@ -332,7 +332,7 @@ class WriteRunEntryTests(unittest.TestCase):
         judges = self.workdir / "j.json"
         judges.write_text(json.dumps([{"judge_id": "independent-auditor", "verdict": "nay"}]))
         first = run(self._base_args(**{
-            "--run-id": "run_real",
+            "--outcome": "partial", "--run-id": "run_real",
             "--files-touched": "a.py,b.py",
             "--judge-decisions-json": str(judges),
         }))
@@ -391,7 +391,7 @@ class WriteRunEntryTests(unittest.TestCase):
         judges = self.workdir / "j.json"
         judges.write_text(json.dumps([{"judge_id": "independent-auditor", "verdict": "nay"}]))
         first = run(self._base_args(**{
-            "--run-id": "run_git", "--files-touched": "b.py",
+            "--outcome": "partial", "--run-id": "run_git", "--files-touched": "b.py",
             "--judge-decisions-json": str(judges),
         }))
         self.assertEqual(first.returncode, 0, msg=first.stderr)
@@ -774,6 +774,218 @@ class ReviewCompletenessGateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, msg=result.stderr)
 
 
+class AuditorVerdictAndStakesTests(unittest.TestCase):
+    """A rejected run cannot be stored as passed, and the stored row carries the
+    stakes and auditor evidence judgment_gate reads."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.workdir = Path(self._tmp.name)
+        self.state = self.workdir / ".build-loop" / "state.json"
+        self.state.parent.mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _close(self, judges=None, *extra: str, outcome="pass", files="src/x.py", scope="build"):
+        args = ["--workdir", str(self.workdir), "--goal", "g", "--run-id", "run_t",
+                "--outcome", outcome, "--scope", scope]
+        if files is not None:
+            args += ["--files-touched", files]
+        if judges is not None:
+            path = self.workdir / "judges.json"
+            path.write_text(json.dumps(judges))
+            args += ["--judge-decisions-json", str(path)]
+        return run([*args, *extra])
+
+    @staticmethod
+    def _v(verdict: str, judge: str = "independent-auditor", **extra) -> dict:
+        return {"judge_id": judge, "verdict": verdict, **extra}
+
+    def _row(self) -> dict:
+        return json.loads(self.state.read_text())["runs"][-1]
+
+    def _gate(self) -> tuple[int, dict]:
+        out = subprocess.run([sys.executable, str(HERE / "judgment_gate.py"), "--workdir",
+                              str(self.workdir), "--run-id", "run_t", "--json"],
+                             capture_output=True, text=True, check=False)
+        return out.returncode, json.loads(out.stdout)
+
+    def test_rejected_run_cannot_pass(self) -> None:
+        v = self._v
+        for judges in (
+            [v("nay")], [v("look_again")], [v("fail")], [v("yay"), v("nay")],
+            [v("nay"), v("yay", "independent-auditor-hook")],
+            [v("nay"), v("yay", status="pending")],
+            [v("nay"), v("yay", run_id="other")],
+        ):
+            with self.subTest(judges=judges):
+                result = self._close(judges)
+                self.assertEqual(result.returncode, 3, msg=result.stderr)
+                self.assertIn("latest verdict", result.stderr)
+                self.assertFalse(self.state.exists())
+
+    def test_later_approval_or_suggestion_passes(self) -> None:
+        v = self._v
+        for judges in ([v("nay"), v("yay")], [v("suggest_correction")],
+                       [v("nay", run_id="other"), v("yay", run_id="run_t")]):
+            with self.subTest(judges=judges):
+                result = self._close(judges)
+                self.assertEqual(result.returncode, 0, msg=result.stderr)
+
+    def test_rejected_run_can_be_recorded_as_partial(self) -> None:
+        self.assertEqual(self._close([self._v("nay")], outcome="partial").returncode, 0)
+
+    def test_outcome_only_correction_cannot_flip_a_rejection(self) -> None:
+        self._close([self._v("nay")], outcome="partial")
+        for scope in ("build", "none"):
+            with self.subTest(scope=scope):
+                result = self._close(files=None, scope=scope)
+                self.assertEqual(result.returncode, 3, msg=result.stderr)
+        self.assertEqual(self._row()["outcome"], "partial")
+
+    def test_shorter_verdict_list_cannot_erase_a_rejection(self) -> None:
+        self._close([self._v("nay")], outcome="partial")
+        v = self._v
+        for judges, files, scope in (
+            ([v("yay", "independent-auditor-hook")], "src/x.py", "build"),
+            ([v("yay", "inline-independent-auditor")], "src/x.py", "build"),
+            ([], None, "none"), ([v("approve", "plan-critic")], None, "build"),
+            (None, "", "build"), (None, "src/other.py", "none"), (None, None, "chunk"),
+        ):
+            with self.subTest(judges=judges, files=files, scope=scope):
+                result = self._close(judges, files=files, scope=scope)
+                self.assertEqual(result.returncode, 3, msg=result.stderr)
+        self.assertEqual(self._close([v("yay")]).returncode, 0)
+
+    def test_scope_and_filed_verdicts(self) -> None:
+        self.assertEqual(self._close([self._v("nay")], scope="none").returncode, 3)
+        self.assertEqual(self._close([self._v("nay")], scope="chunk").returncode, 0,
+                         "chunk verdicts are advisory")
+        self.state.unlink()
+        filed = self.state.parent / "judge-decisions.json"
+        filed.write_text(json.dumps([self._v("nay", run_id="run_t")]))
+        hook = [self._v("yay", "independent-auditor-hook")]
+        self.assertEqual(self._close(hook).returncode, 3)
+        self.assertEqual(self._close([self._v("yay")]).returncode, 0)
+
+    def test_hook_only_rewrite_drops_the_dispatched_status(self) -> None:
+        self.state.write_text(json.dumps({"triggers": {"riskSurfaceChange": True}}))
+        self._close([self._v("yay")])
+        self._close([self._v("yay", "independent-auditor-hook")])
+        self.assertEqual(self._gate()[0], 1)
+
+    def test_new_run_is_gated_despite_a_stale_execution_block(self) -> None:
+        self.state.write_text(json.dumps({"triggers": {"riskSurfaceChange": True},
+                                          "execution": {"build_loop_id": "old", "id": {"x": 1}}}))
+        self._close([self._v("yay", "independent-auditor-hook")])
+        self.assertEqual(self._gate()[0], 1)
+
+    def test_stakes_set_after_the_first_write_are_picked_up(self) -> None:
+        self._close(outcome="partial")
+        state = json.loads(self.state.read_text())
+        self.state.write_text(json.dumps({**state, "stakes": "high"}))
+        self._close([self._v("yay")])
+        self.assertEqual(self._row()["stakes"], "high")
+
+    def test_append_run_records_stakes(self) -> None:
+        self.state.write_text(json.dumps({"triggers": {"riskSurfaceChange": True}}))
+        out = subprocess.run([sys.executable, str(HERE / "append_run.py"), "--workdir",
+                              str(self.workdir), "--run-id", "run_t", "--goal", "g",
+                              "--outcome", "done"], capture_output=True, text=True, check=False)
+        self.assertEqual(out.returncode, 0, msg=out.stderr)
+        self.assertEqual(self._gate()[0], 1)
+
+    def test_fresh_run_does_not_inherit_the_previous_stakes(self) -> None:
+        sys.path.insert(0, str(HERE))
+        from judgment_gate import STAKES_KEYS
+        from rally_point.build_loop_id import generate_or_resume
+
+        self.state.write_text(json.dumps({**dict.fromkeys(STAKES_KEYS, "high"), "runs": []}))
+        generate_or_resume(self.workdir, tool="t", session_id="s")
+        self.assertFalse(set(STAKES_KEYS) & set(json.loads(self.state.read_text())))
+
+    def test_rejection_survives_intermediate_writes(self) -> None:
+        v, hook = self._v, [self._v("yay", "independent-auditor-hook")]
+        for middle in (
+            dict(judges=[], outcome="partial"),
+            dict(files="src/other.py", outcome="partial"),
+            dict(judges=hook, scope="chunk", outcome="partial"),
+        ):
+            for last in (dict(judges=hook), dict(judges=hook, scope="chunk")):
+                with self.subTest(middle=middle, last=last):
+                    self.state.unlink(missing_ok=True)
+                    self._close([v("nay")], outcome="partial")
+                    self.assertEqual(self._close(**middle).returncode, 0)
+                    self.assertEqual(self._close(**last).returncode, 3)
+        self.assertEqual(self._close([v("yay")]).returncode, 0)
+        self.assertNotIn("unresolved_rejection", self._row())
+
+    def test_scope_none_rejection_is_not_advisory_at_chunk(self) -> None:
+        self._close([self._v("nay")], scope="none", outcome="partial")
+        self.assertEqual(self._close(files=None, scope="chunk").returncode, 3)
+
+    def test_copies_of_old_verdicts_are_not_newer_verdicts(self) -> None:
+        yay, nay = self._v("yay"), self._v("nay")
+        self._close([yay, nay], outcome="partial")
+        self.assertEqual(self._close([yay]).returncode, 3)
+        self.assertEqual(self._close([yay, nay, yay]).returncode, 0)
+        (self.state.parent / "judge-decisions.json").write_text(json.dumps([nay]))
+        self.assertEqual(self._close([yay, nay, yay]).returncode, 0)
+
+    def test_recorded_risk_is_not_downgraded(self) -> None:
+        self.state.write_text(json.dumps({"triggers": {"riskSurfaceChange": True}}))
+        self._close(outcome="partial")
+        state = json.loads(self.state.read_text())
+        self.state.write_text(json.dumps({**state, "triggers": {"runtimeServer": False}}))
+        self._close([self._v("yay", "independent-auditor-hook")])
+        self.assertEqual(self._gate()[0], 1)
+
+    def test_healing_twins_keeps_a_supported_status(self) -> None:
+        self.state.write_text(json.dumps({"runs": [
+            {"run_id": "run_t", "stakes": "high", "auditor_status": "ran:dispatched-agent"},
+            {"run_id": "run_t", "judge_decisions": [self._v("yay")]}]}))
+        self._close(files=None, outcome="partial")
+        self.assertEqual(self._gate()[0], 0)
+
+    def test_risky_run_fails_the_gate_until_an_auditor_is_dispatched(self) -> None:
+        self.state.write_text(json.dumps({"triggers": {"riskSurfaceChange": True}}))
+        self._close([self._v("yay", "independent-auditor-hook")])
+        self.assertIs(self._row()["triggers"]["riskSurfaceChange"], True)
+        code, out = self._gate()
+        self.assertEqual((code, out["stakes_gated"]), (1, True))
+        self._close([self._v("yay")])
+        self.assertEqual(self._gate()[0], 0)
+
+    def test_ordinary_run_is_not_gated(self) -> None:
+        self._close([self._v("yay")])
+        self.assertEqual((self._gate()[0], self._gate()[1]["stakes_gated"]), (0, False))
+
+    def test_real_verdict_replaces_the_stop_hook_floor(self) -> None:
+        self.state.write_text(json.dumps({"runs": [{
+            "run_id": "run_t", "source": "append_run", "riskSurfaceChange": True,
+            "auditor_status": "not-run:parent-must-dispatch"}]}))
+        self._close([self._v("yay")])
+        self.assertEqual(self._gate()[0], 0)
+
+    def test_dropped_verdict_drops_its_status(self) -> None:
+        self._close([self._v("yay")])
+        self._close(files="src/other.py", outcome="partial")
+        self.assertNotIn("auditor_status", self._row())
+
+    def test_correcting_another_run_does_not_inherit_active_stakes(self) -> None:
+        self._close([self._v("yay")])
+        state = json.loads(self.state.read_text())
+        state.update(triggers={"riskSurfaceChange": True}, execution={"run_id": "active"})
+        self.state.write_text(json.dumps(state))
+        self._close([self._v("yay")])
+        self.assertNotIn("triggers", self._row())
+        state["execution"] = {"build_loop_id": "run_t"}
+        self.state.write_text(json.dumps(state))
+        self._close([self._v("yay")])
+        self.assertIn("triggers", self._row())
+
+
 class TrivialRunSkipTests(unittest.TestCase):
     """Owner decision 2026-12-25: a recorded, re-measured trivial skip may pass."""
 
@@ -945,7 +1157,8 @@ class TrivialRunSkipTests(unittest.TestCase):
         ):
             with self.subTest(entry=entry):
                 judges.write_text(json.dumps([entry]))
-                self._assert_refused(self._close(), "unresolved verdict")
+                # A stamped auditor nay is refused earlier, by the rejection check.
+                self._assert_refused(self._close(), "verdict")
         whole = f"{self.base}..{self._git('rev-parse', 'HEAD')}"
         judges.write_text(json.dumps(
             [{"judge_id": "x", "run_id": "other", "verdict": "nay", "diff_range": whole}]))

@@ -414,8 +414,10 @@ def generate_or_resume(
     # A fresh run must not inherit the PREVIOUS run's per-run assessment state:
     # stale `phase: done` would let the Stop-hook closeout record a crashed new
     # run as `pass`, and stale `triggers` would attribute the old run's stakes
-    # to the new one. Phase 1 Assess re-writes both for the new run.
-    for stale_key in ("phase", "triggers"):
+    # to the new one. Phase 1 Assess re-writes them for the new run. The stakes
+    # keys are judgment_gate.STAKES_KEYS.
+    for stale_key in ("phase", "triggers", "stakes", "synthesisDensity", "dispatch_tier",
+                      "riskSurfaceChange", "auditor_status", "advisor_status"):
         state.pop(stale_key, None)
     # Same rule for the execution block itself. On this path the block has no
     # build_loop_id (an id would have taken the resume branch above), but it can

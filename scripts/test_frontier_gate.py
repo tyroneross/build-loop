@@ -461,7 +461,13 @@ class TestStateSignals(GateTestCase):
         self.write_state({})
         self.assertEqual(self._signals()["risk_surface_change"]["value"], UNKNOWN)
 
-    def test_latest_run_wins_over_top_level(self) -> None:
+    def test_previous_run_does_not_hide_the_current_one(self) -> None:
+        self.write_state({"synthesisDensity": 9, "triggers": {"riskSurfaceChange": True},
+                          "runs": [{"synthesisDensity": 1, "triggers": {"riskSurfaceChange": False}}]})
+        self.assertIs(self._signals()["synthesis_density"]["value"], True)
+        self.assertIs(self._signals()["risk_surface_change"]["value"], True)
+
+    def test_higher_latest_run_wins_over_top_level(self) -> None:
         self.write_state({"synthesisDensity": 0, "runs": [{"synthesisDensity": 1},
                                                           {"synthesisDensity": 9}]})
         self.assertIs(self._signals()["synthesis_density"]["value"], True)

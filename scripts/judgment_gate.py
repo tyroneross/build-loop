@@ -115,6 +115,35 @@ def resolve_run(state: dict, run_id: str | None) -> dict:
     return {}
 
 
+STAKES_KEYS = ("triggers", "stakes", "synthesisDensity", "dispatch_tier", "riskSurfaceChange")
+
+
+def run_stakes(state: dict, run_id: str) -> dict:
+    """The stakes Assess left in state.json, when they belong to `run_id`.
+
+    Run-record writers copy these onto the row, because `stakes_reasons` reads
+    the row only. They belong to the active run. A run seen for the first time
+    counts as active even when `execution` names another one: that block is often
+    stale, and a needless audit costs less than an ungated high-stakes run. An
+    older run being corrected keeps the stakes it already has.
+    """
+    execution = state.get("execution")
+    execution = execution if isinstance(execution, dict) else {}
+    active = [execution[k] for k in ("build_loop_id", "run_id", "id")
+              if isinstance(execution.get(k), str) and execution[k]]
+    runs = state.get("runs")
+    known = [r.get("run_id") for r in (runs if isinstance(runs, list) else []) if isinstance(r, dict)]
+    if run_id not in active and run_id in known and (active or known[-1] != run_id):
+        return {}
+    out: dict = {}
+    for key in STAKES_KEYS:
+        for src in (state, execution):
+            if src.get(key) not in (None, {}):
+                out[key] = src[key]
+                break
+    return out
+
+
 def stakes_reasons(run: dict) -> list[str]:
     """Stakes read from THIS RUN's record only — never stale top-level/triggers."""
     reasons: list[str] = []
@@ -187,7 +216,8 @@ def evaluate(state: dict, ledger_path: Path, run_id: str | None, agent_tool_avai
     if not reasons:
         verdict, why = "pass", "no stakes trigger on this run; inline judgment is the documented Rung-3 floor"
     else:
-        auditor = str(_status(run, state, "auditor_status") or "")
+        # Row only: a top-level `ran:` may be an earlier run's.
+        auditor = str(run.get("auditor_status") or "")
         if not auditor.startswith("ran:"):
             findings.append({
                 "severity": "fail" if agent_tool_available else "warn",

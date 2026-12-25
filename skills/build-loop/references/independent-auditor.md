@@ -54,6 +54,7 @@ There are exactly **three honest ways a real auditor verdict enters `judge_decis
 |---|---|---|
 | `ran:dispatched-agent` | `Agent(subagent_type="build-loop:independent-auditor")` — Agent tool present (top-level / Mode A) | `independent-auditor` |
 | `ran:peer-host(<host>)` | Auditor run as a peer process (rally channel / `codex exec`) — used when the orchestrator is nested but a peer host is reachable (Bash survives nesting) | `independent-auditor` |
+| `ran:recorded-verdict` | Set by `write_run_entry` when the record holds a rendered verdict from a dispatched or peer auditor | `independent-auditor` |
 | (hook) | The PreToolUse boundary hook `scripts/audit_before_commit.py` | `independent-auditor-hook` |
 | `not-run:parent-must-dispatch` / `cross-vendor-deferred` | No Agent tool AND no peer host could execute. **No `independent-auditor`-labeled verdict is written.** | — |
 

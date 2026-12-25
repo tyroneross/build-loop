@@ -46,6 +46,7 @@ from iohelpers import (  # type: ignore  # noqa: E402
     append_experiment_rows,
     append_run_entry,
     log,
+    merged_row,
     read_json,
 )
 from idtime import compute_run_id, iso_utc  # type: ignore  # noqa: E402
@@ -56,6 +57,9 @@ from validators import (  # type: ignore  # noqa: E402
     load_judge_decisions,
     load_security_findings,
     review_completeness_error,
+    governing_auditor_verdict,
+    is_self_review,
+    auditor_rejection_error,
     normalize_entry_values,
     validate_entry,
 )
@@ -366,6 +370,24 @@ def _build_entry(
     return entry
 
 
+def _add_review_evidence(entry: dict, state: dict, prior: dict) -> None:
+    """Copy this run's stakes onto its row, and say so when its auditor ran.
+
+    judgment_gate reads both from the row. A trigger that fired earlier in the
+    run stays set: a run's risk never goes down while it is being recorded.
+    """
+    from judgment_gate import run_stakes
+
+    entry.update(run_stakes(state, entry["run_id"]))
+    before = prior.get("triggers")
+    if isinstance(entry.get("triggers"), dict) and isinstance(before, dict):
+        entry["triggers"] = {
+            **before, **entry["triggers"], **{k: v for k, v in before.items() if v is True}}
+    governing = governing_auditor_verdict(entry["run_id"], entry.get("judge_decisions"))
+    if governing is not None and not is_self_review(governing):
+        entry["auditor_status"] = "ran:recorded-verdict"
+
+
 def _ledger_rows_for_run(run_id: str) -> int:
     """Count cost-ledger rows attributed to this run_id. Fail-open (0 on error).
 
@@ -454,7 +476,18 @@ def main(argv: list[str] | None = None) -> int:
     # real independent-auditor verdict. Fails the run entry (exit 3) so the
     # orchestrator re-dispatches the auditor before Report rather than recording an
     # inline-only/empty auditor record on shipped code.
-    gate_error = review_completeness_error(entry, args.scope, workdir)
+    try:
+        state = read_json(state_path)
+    except CorruptStateError:
+        state = None  # append_run_entry below refuses and reports it
+    state = state if isinstance(state, dict) else {}
+    runs = state.get("runs") if isinstance(state.get("runs"), list) else []
+    prior, _ = merged_row(runs, {"run_id": run_id})
+    _add_review_evidence(entry, state, prior)
+    gate_error = (
+        auditor_rejection_error(entry, prior, workdir, args.scope)
+        or review_completeness_error(entry, args.scope, workdir)
+    )
     if gate_error is not None:
         log(f"review-completeness gate: {gate_error}")
         return 3

@@ -112,6 +112,13 @@ def test_this_run_auditor_wrong_tier_fails(tmp_path):
     assert rc == 1 and any(f["layer"] == "agent-ledger" for f in out["findings"])
 
 
+def test_stale_top_level_auditor_status_is_not_evidence(tmp_path):
+    _write(tmp_path, {"auditor_status": "ran:dispatched-agent",
+                      **_runs({"run_id": "cur", "riskSurfaceChange": True})})
+    rc, out = _run(tmp_path, "--run-id", "cur")
+    assert rc == 1 and out["verdict"] == "fail"
+
+
 # --- C1 (opt-in --require-seats): broaden attestation beyond auditor/advisor ---
 def test_require_seats_off_by_default_is_backcompat(tmp_path):
     # synthesisDensity>5 with NO plan-critic/scope-auditor ledger rows, flag OFF → unchanged pass.

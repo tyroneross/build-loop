@@ -137,6 +137,13 @@ def build_record(args: argparse.Namespace, workdir: Path) -> dict:
             for k in _IMMUTABLE:
                 extra.pop(k, None)  # identity fields are not overridable
             record.update(extra)
+    try:
+        from judgment_gate import run_stakes  # noqa: WPS433
+        state = json.loads((workdir / ".build-loop" / "state.json").read_text())
+        for key, value in run_stakes(state, args.run_id).items():
+            record.setdefault(key, value)
+    except Exception:  # noqa: BLE001 — absent or unreadable state must not block the record
+        pass
     # Wide waves (>4 workers) must report host load; the monitor log is the
     # source. Fail-open: a missing or unreadable log never blocks the write.
     if "host_load" not in record:

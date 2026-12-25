@@ -392,7 +392,7 @@ def _derive_root_cause(state: dict) -> str:
         return ""
 
 
-def _stakes_extra(state: dict) -> dict:
+def _stakes_extra(state: dict, run_id: str) -> dict:
     """Propagate this run's stakes signal + a FLOOR auditor_status into the record.
 
     ``judgment_gate.stakes_reasons`` reads stakes from the RUN RECORD only, so a
@@ -402,16 +402,7 @@ def _stakes_extra(state: dict) -> dict:
     a Stop hook cannot dispatch the auditor, so the honest floor is
     ``not-run:parent-must-dispatch``.
     """
-    extra: dict = {}
-    execution = state.get("execution") or {}
-    triggers = state.get("triggers")
-    if isinstance(triggers, dict) and triggers:
-        extra["triggers"] = triggers
-    for key in ("stakes", "synthesisDensity", "dispatch_tier", "riskSurfaceChange"):
-        for src in (state, execution):
-            if src.get(key) is not None:
-                extra[key] = src.get(key)
-                break
+    extra = judgment_gate.run_stakes(state, run_id)
 
     # A Stop hook CANNOT dispatch the auditor, so it never earns a `ran:` status.
     # Always write the honest floor — never inherit a `ran:` from a prior run's
@@ -434,7 +425,7 @@ def _stakes_extra(state: dict) -> dict:
 
 def _record_run(workdir: Path, decision: dict, state: dict) -> dict:
     """Append the run via append_run (idempotent; refuses to clobber richer records)."""
-    extra = _stakes_extra(state)
+    extra = _stakes_extra(state, decision["run_id"])
     note = decision.get("note") or "closeout:fired-by-stop-hook (inline run did not reach Review-G)"
     ns = SimpleNamespace(
         run_id=decision["run_id"],

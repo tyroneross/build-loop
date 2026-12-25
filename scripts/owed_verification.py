@@ -950,8 +950,7 @@ def _risk_surface_record(
 
     1. The run row itself (`riskSurfaceChange` or `triggers.riskSurfaceChange`).
     2. state.json's top-level / execution `triggers`, where Phase 1 Assess
-       writes the flag. `write_run_entry` does not copy it onto the row, so
-       reading only the row left strict arming dormant on the production path
+       writes the flag. Rows written before `write_run_entry` copied it lack it
        (independent-auditor f1, 2026-09-25: 3 of 146 real rows carried it).
 
     Deliberately NOT re-derived from `filesTouched`: doing so arms strict mode

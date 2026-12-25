@@ -101,6 +101,33 @@ def upsert_merge(existing: dict, entry: dict, defaulted: set[str] | None = None)
         and entry.get("filesTouched") != existing.get("filesTouched")
     ):
         merged.pop("judge_decisions", None)
+    from validators import (  # type: ignore  # noqa: WPS433
+        governing_auditor_verdict, is_rejection, is_self_review, stored_verdicts,
+    )
+
+    run_id = str(merged.get("run_id") or "")
+    supplied = governing_auditor_verdict(run_id, entry.get("judge_decisions"))
+    # A `ran:` status is a claim about those verdicts, so it goes when they do.
+    if (
+        "auditor_status" not in entry
+        and str(merged.get("auditor_status") or "").startswith("ran:")
+        and (supplied is None or is_self_review(supplied))
+        and ("judge_decisions" in entry or
+             ("judge_decisions" in existing and "judge_decisions" not in merged))
+    ):
+        merged.pop("auditor_status")
+    # The verdict list can be replaced or dropped by any correction. A rejection
+    # outlives that in its own field until a dispatched auditor approves. It stays
+    # out of judge_decisions, where it would discharge the audit owed on new files.
+    governing = governing_auditor_verdict(
+        run_id, *stored_verdicts(existing), entry.get("judge_decisions"))
+    if is_rejection(governing):
+        merged["unresolved_rejection"] = governing
+    else:
+        merged.pop("unresolved_rejection", None)
+    # A run recorded at build scope stays a build: chunk scope is the laxer one.
+    if existing.get("review_scope") == "build" and "review_scope" in merged:
+        merged["review_scope"] = "build"
     return merged
 
 
@@ -161,6 +188,28 @@ def _encode(state: Any) -> bytes:
     return (json.dumps(state, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
+def merged_row(runs: list, entry: dict, defaulted: set[str] | None = None) -> tuple[dict, list[int]]:
+    """The row `entry` becomes once stored, and the indexes it replaces.
+
+    A ledger written before the upsert existed can hold two rows for one run_id.
+    Fold the extra rows IN before applying the incoming entry: deleting them
+    unmerged would discard whatever they alone carry -- a later row can hold a
+    security_findings payload the first row never had -- and would disagree with
+    dedupe_run_ledger.py on the same inputs, so both use the same merge.
+    """
+    run_id = entry.get("run_id")
+    matches = [
+        i for i, r in enumerate(runs)
+        if run_id and isinstance(r, dict) and r.get("run_id") == run_id
+    ]
+    if not matches:
+        return entry, matches
+    healed = runs[matches[0]]
+    for i in matches[1:]:
+        healed = upsert_merge(healed, runs[i], empty_collection_fields(runs[i]))
+    return upsert_merge(healed, entry, defaulted), matches
+
+
 def append_run_entry(state_path: Path, entry: dict, defaulted: set[str] | None = None) -> str:
     with LockedFile(state_path):
         state = read_json(state_path)
@@ -183,35 +232,15 @@ def append_run_entry(state_path: Path, entry: dict, defaulted: set[str] | None =
         # row double-counts the run for every consumer that aggregates over runs[]
         # — Phase 6 Learn's sample counter and recurring-pattern-detector's 3-run
         # threshold — and lets judgment_gate resolve the stale row.
-        run_id = entry.get("run_id")
-        if run_id:
-            matches = [
-                i for i, r in enumerate(runs)
-                if isinstance(r, dict) and r.get("run_id") == run_id
-            ]
-            if matches:
-                # Replace at the FIRST match and drop the rest. A ledger written
-                # before this fix can already hold two rows for one run_id;
-                # returning on the first match would correct one and leave the
-                # stale twin, so the writer heals what it finds rather than
-                # waiting for dedupe_run_ledger.py to be remembered.
-                #
-                # Fold the extra rows IN before applying the incoming entry.
-                # Deleting them unmerged would discard whatever they alone carry
-                # — a later row can hold a security_findings payload the first
-                # row never had — and would make the writer's heal disagree with
-                # dedupe_run_ledger.py on the same inputs. Reusing the repair's
-                # own merge here makes the two identical by construction rather
-                # than by coincidence.
-                first = matches[0]
-                healed = runs[first]
-                for i in matches[1:]:
-                    healed = upsert_merge(healed, runs[i], empty_collection_fields(runs[i]))
-                runs[first] = upsert_merge(healed, entry, defaulted)
-                for i in reversed(matches[1:]):
-                    del runs[i]
-                atomic_write_bytes(state_path, _encode(state))
-                return "updated" if len(matches) == 1 else "deduplicated"
+        row, matches = merged_row(runs, entry, defaulted)
+        if matches:
+            # Replace at the FIRST match and drop the rest, so the writer heals a
+            # stale twin rather than waiting for dedupe_run_ledger.py.
+            runs[matches[0]] = row
+            for i in reversed(matches[1:]):
+                del runs[i]
+            atomic_write_bytes(state_path, _encode(state))
+            return "updated" if len(matches) == 1 else "deduplicated"
         runs.append(entry)
         atomic_write_bytes(state_path, _encode(state))
         return "appended"

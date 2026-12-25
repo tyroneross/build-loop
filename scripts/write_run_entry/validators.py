@@ -322,6 +322,82 @@ def judge_verdict_rejections(
     return False, rejections
 
 
+# Verdicts that say "do not ship this yet". Same split as bounded_closeout, except
+# that suggest_correction may pass: its fixes go through Auto-Resolve.
+REJECTING_VERDICTS = {"nay", "fail", "rethink", "new_approach", "look_again", "look-again"}
+
+
+def governing_auditor_verdict(run_id: str, *sources: object) -> dict | None:
+    """The auditor verdict that decides this run: the latest rendered one.
+
+    `sources` are judge_decisions lists, oldest first. Each usually restates the
+    one before it, so an entry already seen is a copy, not a newer verdict.
+    Self-review (the commit hook, or an id labelled inline) only governs when no
+    dispatched auditor returned: the running session cannot overrule a rejection
+    of its own work.
+    """
+    history: list = []
+    for decisions in sources:
+        unmatched = list(history)
+        for item in decisions if isinstance(decisions, list) else []:
+            if item in unmatched:
+                unmatched.remove(item)
+            else:
+                history.append(item)
+    rendered = [
+        item for item in history
+        if rendered_verdict(item)
+        and AUDITOR_JUDGE_MARKER in str(item.get("judge_id", ""))
+        and str(item.get("run_id") or run_id) == run_id
+    ]
+    dispatched = [i for i in rendered if not is_self_review(i)]
+    return (dispatched or rendered or [None])[-1]
+
+
+def is_rejection(item: dict | None) -> bool:
+    return str((item or {}).get("verdict") or "").strip().lower() in REJECTING_VERDICTS
+
+
+def stored_verdicts(row: dict) -> list[list]:
+    """A stored row's verdicts, oldest first, for `governing_auditor_verdict`."""
+    unresolved = row.get("unresolved_rejection")
+    return [row.get("judge_decisions") or [], [unresolved] if unresolved else []]
+
+
+def is_self_review(item: dict) -> bool:
+    judge = str(item.get("judge_id", ""))
+    return f"{AUDITOR_JUDGE_MARKER}-hook" in judge or "inline" in judge
+
+
+def auditor_rejection_error(entry: dict, prior: dict, workdir: Path, scope: str) -> str | None:
+    """Return an error when a `pass` would be stored over an auditor rejection.
+
+    Verdicts already on the stored row and in judge-decisions.json count too:
+    otherwise a correction that restates the outcome, or supplies a shorter
+    verdict list, turns a rejected run into a pass. Chunk verdicts are advisory,
+    but only for a run that has never been recorded at another scope.
+    """
+    if entry.get("outcome") != "pass":
+        return None
+    if scope == "chunk" and (set(prior) <= {"run_id"} or prior.get("review_scope") == "chunk"):
+        return None
+    run_id = str(entry.get("run_id") or "")
+    try:
+        from owed_verification import _judge_decisions_file  # noqa: WPS433
+        filed = _judge_decisions_file(workdir, run_id)
+    except Exception:  # noqa: BLE001 — the row's own verdicts still apply
+        filed = []
+    governing = governing_auditor_verdict(
+        run_id, *stored_verdicts(prior), filed, entry.get("judge_decisions"))
+    if not is_rejection(governing):
+        return None
+    return (
+        f"the independent auditor's latest verdict on this run is {governing['verdict']!r}, so it "
+        "cannot be recorded as outcome=pass. Fix the findings, re-run the auditor on "
+        "the new range and append its verdict, or record outcome=partial."
+    )
+
+
 def auditor_present(judge_decisions: object) -> bool:
     """True when judge_decisions[] carries a real independent-auditor VERDICT.
 
