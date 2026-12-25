@@ -570,5 +570,102 @@ class CaptureWriteFailureLoggingTests(unittest.TestCase):
         self.assertIn("failed=1", text)
 
 
+class LessonDuplicateAndReportStatementTests(unittest.TestCase):
+    """A lesson is filed once across days and projects; report descriptions are activity."""
+
+    TEXT = "Hook timeouts are read as seconds, so 10,000 means about 2.8 hours."
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "store"
+        self.root.mkdir()
+        patcher = mock.patch.dict(os.environ, {"BUILD_LOOP_MEMORY_STORE_ROOT": str(self.root)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self._tmp.cleanup)
+        import _paths  # noqa: PLC0415
+        _paths.clear_memory_scope_cache()
+        self.addCleanup(_paths.clear_memory_scope_cache)
+        self.workdir = Path(self._tmp.name) / "repo"
+        self.workdir.mkdir()
+
+    def _file(self, project: str | None, day: str) -> Path:
+        lane = (self.root / "projects" / project / "lessons") if project else (self.root / "lessons")
+        lane.mkdir(parents=True, exist_ok=True)
+        path = lane / f"{day}-{scan.lesson_slug(self.TEXT)}.md"
+        path.write_text("x", encoding="utf-8")
+        return path
+
+    def _ok_run(self):
+        return mock.patch.object(
+            scan.subprocess, "run",
+            return_value=subprocess.CompletedProcess([], 0, stdout="written", stderr=""),
+        )
+
+    def test_new_lesson_reaches_the_writer(self) -> None:
+        with self._ok_run() as run:
+            ok, detail = scan.write_lesson(self.workdir, {"decision": self.TEXT})
+        self.assertTrue(ok)
+        self.assertEqual(run.call_count, 1)
+        self.assertNotIn("duplicate", detail)
+
+    def test_same_lesson_from_an_earlier_day_in_another_project_is_not_refiled(self) -> None:
+        existing = self._file("groundwork", "2026-12-03")
+        with self._ok_run() as run:
+            ok, detail = scan.write_lesson(self.workdir, {"decision": self.TEXT})
+        self.assertTrue(ok)
+        self.assertEqual(run.call_count, 0)
+        self.assertIn(str(existing), detail)
+
+    def test_same_lesson_in_the_shared_lane_is_not_refiled(self) -> None:
+        self._file(None, "2026-11-01")
+        with self._ok_run() as run:
+            scan.write_lesson(self.workdir, {"decision": self.TEXT})
+        self.assertEqual(run.call_count, 0)
+
+    def test_a_different_lesson_is_still_filed(self) -> None:
+        self._file("groundwork", "2026-12-03")
+        with self._ok_run() as run:
+            scan.write_lesson(self.workdir, {"decision": "Rally imports rewrite occurred_at."})
+        self.assertEqual(run.call_count, 1)
+
+    def test_cut_off_evidence_is_accepted_by_the_real_writer_and_filed_once(self) -> None:
+        """Runs the canonical writer: a mid-sentence excerpt must not be rejected."""
+        subprocess.run(["git", "init", "-q", str(self.workdir)], check=True)
+        other = Path(self._tmp.name) / "other"
+        subprocess.run(["git", "init", "-q", str(other)], check=True)
+        item = {"decision": self.TEXT, "evidence": "Implemented the change.\n\n- Production depe"
+                                                   "ndencies were checked and the build stopped mid"}
+        first = scan.write_lesson(self.workdir, item)
+        self.assertTrue(first[0], first[1])
+        self.assertTrue(scan.write_lesson(other, item)[0])
+        filed = [p for p in self.root.rglob("*.md") if scan.lesson_slug(self.TEXT) in p.name]
+        self.assertEqual(len(filed), 1, filed)
+        self.assertTrue(filed[0].read_text().rstrip().endswith("."))
+
+    def test_report_statement_detection(self) -> None:
+        for text in (
+            "The report describes a verified behavior of the codebase.",
+            "The report states a verified fact about how the system behaves.",
+            "The report outlines a list of ongoing issues.",
+            "This summary explains the difference between saved and sent.",
+        ):
+            self.assertTrue(scan.is_report_statement(text), text)
+        for text in (
+            self.TEXT,
+            "The reporter module drops events when the queue is full.",
+            "Report lint flags weak verbs; the report describes nothing.",
+        ):
+            self.assertFalse(scan.is_report_statement(text), text)
+
+    def test_report_statement_is_filed_as_activity_not_lesson(self) -> None:
+        item = {"capture_class": "lesson", "decision": "The report describes observed behavior."}
+        with mock.patch.object(scan, "write_lesson") as lesson, \
+                mock.patch.object(scan, "write_activity", return_value=(True, "p")) as activity:
+            scan._write_capture_items(self.workdir, [item], argparse.Namespace(db=None))
+        lesson.assert_not_called()
+        activity.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

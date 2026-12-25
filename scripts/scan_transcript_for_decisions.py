@@ -931,15 +931,84 @@ def write_activity(workdir: Path, item: dict) -> tuple[bool, str]:
     return True, str(path)
 
 
+# A closing report restated as "The report describes ..." is a description of the
+# session, not a reusable fact. 142 of these were filed as lessons between
+# 2026-10-01 and 2026-12-24; they belong in the activity lane.
+_REPORT_STATEMENT_RE = re.compile(
+    r"^\s*(?:the|this)\s+(?:report|summary|response|message)\s+"
+    r"(?:describes|states|outlines|explains|summari[sz]es|confirms)\b",
+    re.IGNORECASE,
+)
+
+
+def is_report_statement(text: str) -> bool:
+    """True when a captured lesson only describes what a report said."""
+    return bool(_REPORT_STATEMENT_RE.match(text or ""))
+
+
+def lesson_slug(text: str) -> str:
+    """Slug as the canonical writer stores it: a cut that lands on a dash drops the dash."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60].strip("-") or "lesson"
+
+
+def find_existing_lesson(workdir: Path, slug: str) -> Path | None:
+    """Return a lesson already filed under this slug, in any project or the shared lane.
+
+    The lesson name carries the capture date, so the same sentence captured on a
+    later day, or from another repository in the same session, used to become a
+    new file: 1,211 of the 2,928 lessons filed between 2026-10-01 and 2026-12-24
+    were such copies. The slug without its date is the identity.
+    """
+    try:
+        from _paths import memory_store_root  # noqa: PLC0415
+        root = memory_store_root(workdir)
+    except Exception as exc:  # noqa: BLE001 - hook safety: an unknown store means "new"
+        log(f"scan: lesson duplicate check skipped ({exc})")
+        return None
+    suffix = f"-{slug}.md"
+    lanes = [root / "lessons"]
+    projects = root / "projects"
+    try:
+        if projects.is_dir():
+            lanes.extend(sorted(child / "lessons" for child in projects.iterdir()))
+        for lane in lanes:
+            if not lane.is_dir():
+                continue
+            with os.scandir(lane) as entries:
+                for entry in entries:
+                    if entry.name.endswith(suffix):
+                        return Path(entry.path)
+    except OSError as exc:
+        log(f"scan: lesson duplicate check skipped ({exc})")
+    return None
+
+
+def lesson_body(text: str, evidence: str, day: str) -> str:
+    """Render a lesson body whose last line is a complete sentence.
+
+    The evidence is a 400-character excerpt, so it usually stops mid-sentence.
+    When it was the last line, the canonical writer rejected the body as
+    truncated: 11,361 lesson captures were lost that way between 2026-11-17 and
+    2026-12-23. The excerpt now sits above a closing sentence.
+    """
+    excerpt = " ".join(evidence.split())[:400]
+    quoted = f"Evidence excerpt:\n\n> {excerpt}\n\n" if excerpt else ""
+    return f"{text}\n\n{quoted}Observed in a session on {day}.\n"
+
+
 def write_lesson(workdir: Path, item: dict) -> tuple[bool, str]:
     """Write an observed lesson to the project lessons lane through the canonical writer."""
     text = (item.get("decision") or "").strip()
     if not text:
         return False, "empty lesson"
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "lesson"
+    slug = lesson_slug(text)
+    existing = find_existing_lesson(workdir, slug)
+    if existing is not None:
+        log(f"scan: skipped duplicate lesson {slug!r}, already at {existing}")
+        return True, f"duplicate of {existing}"
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as handle:
-        handle.write(f"{text}\n\nObserved in a session on {datetime.now(timezone.utc).date().isoformat()}. "
-                     f"Evidence: {(item.get('evidence') or '').strip()[:400]}\n")
+        handle.write(lesson_body(text, item.get("evidence") or "",
+                                 datetime.now(timezone.utc).date().isoformat()))
         body_file = handle.name
     args = [
         sys.executable, str(HERE / "memory_writer.py"), "--scope", "project",
@@ -967,6 +1036,8 @@ def _write_capture_items(workdir: Path, items: list[dict], args: argparse.Namesp
         kind = item.get("capture_class")
         try:
             label = str(item.get("title") or item.get("decision") or "")[:80]
+            if kind == "lesson" and is_report_statement(str(item.get("decision") or "")):
+                kind = "activity"
             if kind == "lesson":
                 ok, detail = write_lesson(workdir, item)
             elif kind == "activity":
