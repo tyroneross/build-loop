@@ -33,7 +33,6 @@ POLL_SECONDS = 3.0
 # Below the hook's 3600 s timeout: how long a busy host may postpone the wake.
 LATEST_WAKE_SECONDS = 3300.0
 HOST_RETRY_SECONDS = 30.0
-MESSAGE_LIMIT = 700
 FINISHED_STATUSES = {"completed", "failed", "killed", "stopped", "cancelled", "canceled"}
 # Transcript entry types that mean the session is being used again. Everything
 # else (system, summary, attachment, queue bookkeeping) is written after Stop.
@@ -114,7 +113,8 @@ def read_session(workdir: Path, session_id: str) -> dict[str, Any]:
     """Session state, defaults when missing. A corrupt file raises ValueError."""
     state: dict[str, Any] = {
         "schema_version": 1, "session_id": session_id, "timer_id": "", "waves": 0,
-        "last_user_at": None, "last_fired_at": None, "active_wave": None,
+        "last_user_at": None, "last_fired_at": None, "fired_waves": None, "waits": 0,
+        "active_wave": None,
     }
     path = _state_path(workdir, session_id)
     try:
@@ -194,13 +194,13 @@ def _nothing_running(hook: dict[str, Any]) -> bool:
 
 
 def _may_fire(state: dict[str, Any], settings: dict[str, Any]) -> bool:
-    return (
-        state["active_wave"] is None
-        and state["waves"] < settings["maxWaves"]
-        # The last wake started no wave and the user has not spoken since:
-        # waking again would repeat forever without reaching maxWaves.
-        and state.get("fired_waves") != state["waves"]
-    )
+    # The last wake started no wave and the user has not spoken since: waking
+    # again would repeat forever without reaching maxWaves.
+    if state.get("fired_waves") == state["waves"]:
+        return False
+    # Nothing is running, so a wave still marked active was interrupted. Wake
+    # once to finish it, even at the wave limit.
+    return state["active_wave"] is not None or state["waves"] < settings["maxWaves"]
 
 
 def wake_message(workdir: Path, session_id: str) -> str:
@@ -212,7 +212,7 @@ def wake_message(workdir: Path, session_id: str) -> str:
         "Build Loop idle check: the user turned on idleNextMove in this repository.\n"
         f"Follow {REFERENCE}\n"
         f"Run: {wave}\n"
-        "Do nothing if no item is ready. Never push, merge, deploy or delete."
+        "Do nothing if no item is ready or the user has spoken since. Never push, merge, deploy or delete."
     )
 
 
@@ -228,6 +228,17 @@ def _host_is_busy(workdir: Path) -> bool:
             signals = {**supervisor.host_signals(workdir), "current_concurrency": 0,
                        "max_concurrency": 1, "execution_location": "cloud"}
             return supervisor.backpressure_action(signals)["action"] == "pause_new_work"
+    finally:
+        sys.path.remove(str(SCRIPTS))
+
+
+def _worth_waking(workdir: Path, session_id: str) -> bool:
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            import idle_wave
+
+            return idle_wave.worth_waking(workdir, session_id)
     finally:
         sys.path.remove(str(SCRIPTS))
 
@@ -286,8 +297,10 @@ def _wait(workdir: Path, hook: dict[str, Any], idle_seconds: float | None, poll_
     settings = load_settings(workdir)
     if not settings["enabled"] or not still_idle():
         return 0
+    if not _worth_waking(workdir, session_id):
+        return 0
     message = wake_message(workdir, session_id)
-    if len(message) >= MESSAGE_LIMIT or not still_idle():
+    if not still_idle():
         return 0
 
     won = False
@@ -316,7 +329,7 @@ def _cancel(workdir: Path, hook: dict[str, Any]) -> None:
     while isinstance(prompt, str) and (reminder := REMINDER.match(prompt)):
         prompt = prompt[reminder.end():]
     automated = not isinstance(prompt, str) or prompt.lstrip().startswith(AUTOMATED_PREFIXES)
-    reset = {} if automated else {"waves": 0, "last_user_at": _now(), "fired_waves": None}
+    reset = {} if automated else {"waves": 0, "last_user_at": _now(), "fired_waves": None, "waits": 0}
     update_session(workdir, session_id, lambda s: {**s, "timer_id": "", **reset})
 
 

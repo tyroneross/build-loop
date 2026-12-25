@@ -35,7 +35,6 @@ import idle_watch  # noqa: E402
 import memory_locator  # noqa: E402
 from _paths import set_memory_workdir  # noqa: E402
 from atomic_io import LockedFile  # noqa: E402
-from classify_action import classify  # noqa: E402
 from memory_facade.backlog import _store_module  # noqa: E402
 from orchestrator_heartbeat import _active_execution  # noqa: E402
 from project_resolver import resolve_project  # noqa: E402
@@ -46,6 +45,8 @@ IDLE_DIR = Path(".build-loop/idle")
 DEFAULT_LIMIT = 12
 LOCK_TIMEOUT_S = 120.0
 LEASE_GRACE_S = 300
+ABANDONED = timedelta(hours=24)
+MAX_WAIT_RETRIES = 3
 PRIORITY_RANK = {"p0": 0, "critical": 0, "p1": 1, "high": 1, "p2": 2, "medium": 2, "p3": 3, "low": 3}
 # Word caps for session-written fields: over-long instructions are rejected, not cut.
 FIELD_WORDS = {"goal": 80, "why_now": 80, "done_when": 100, "interface": 60, "integration": 60}
@@ -68,6 +69,17 @@ NEGATION = re.compile(r"\b(not|no longer|never|no|un)\s*(an? )?$", re.I)
 ACCEPT_HEADING = re.compile(r"^#{1,6}\s*(acceptance|done when|verif)[^\n]*$", re.I | re.M)
 ACCEPT_INLINE = re.compile(r"^\**(acceptance|done when|verify)[^:\n]{0,30}:\**[ \t]*(\S[^\n]*)$", re.I | re.M)
 PLACEHOLDER = re.compile(r"<[^<>\n]*\b(condition|criterion|criteria|todo|tbd|detail|fill)\b[^<>\n]*>", re.I)
+
+
+# Workers run these unattended. classify_action rates `rm -rf ~/data` and a bare
+# `git push` SAFE, so name what may run instead of what may not.
+CHECK_SHELL = re.compile(r"[;&|<>`$\\\n]")
+CHECK_ALLOWED = re.compile(
+    r"(python3? -m )?(pytest|unittest|mypy|pyright|ruff check|py_compile|compileall)\b"
+    r"|cargo (test|check|clippy|build)\b|go (test|vet|build)\b|swift (test|build)\b|(npx )?tsc --noEmit\b"
+    r"|(npm|pnpm|yarn|bun) (test|(run )?(test|lint|typecheck|type-check|check|build)(:[\w-]+)?)(?=\s|$)"
+    r"|make (test|check|lint)(?=\s|$)"
+    r"|(python3?|bash|sh|node) (?!/)(?!\S*\.\.)[\w./-]*(test|lint|check|verify)[\w-]*\.\w+(?=\s|$)")
 
 
 class BadInput(ValueError):
@@ -156,12 +168,14 @@ def gate(workdir: Path, session: str, settings: dict[str, Any]) -> dict[str, Any
     state = idle_watch.read_session(workdir, session)
     active = state.get("active_wave")
     if active:
-        expires = _parse_iso(str(active.get("expires_at") or ""))
         wave_id = str(active.get("wave_id") or "")
-        if expires is None or expires <= _now():
-            return stop("wave_expired_needs_finish", wave_id=wave_id,
-                        finish_command=finish_command(workdir, session, wave_id))
-        return stop("wave_active", wave_id=wave_id, expires_at=active.get("expires_at"))
+        return stop("wave_needs_finish", wave_id=wave_id, expires_at=active.get("expires_at"),
+                    tasks=active.get("tasks"),
+                    finish_command=finish_command(workdir, session, wave_id),
+                    detail="run finish only after every worker of this wave has reported or ended")
+    fired, spoke = (_parse_iso(str(state.get(k) or "")) for k in ("last_fired_at", "last_user_at"))
+    if fired and spoke and spoke > fired:
+        return stop("user_returned", detail="the user spoke after this wake; do what they asked instead")
     if int(state.get("waves") or 0) >= int(settings.get("maxWaves") or 0):
         return stop("max_waves_reached", waves=state.get("waves"))
     run_id = live_run(workdir)
@@ -201,23 +215,32 @@ def readiness(fm: dict[str, Any], title: str, body: str, done_ids: set[str]) -> 
 
 
 def taken_items(workdir: Path) -> tuple[set[str], dict[str, datetime]]:
-    """(items in an unexpired wave of any session, last wave end per item).
+    """(items in an unfinished wave of any session, last wave end per item).
+
+    An expired wave still holds its items, because its workers may be running.
+    A wave a day past its expiry belongs to a session that is gone.
 
     ``finish`` leaves backlog status alone, so without this a completed task
     would be offered, and run, again at the next wake.
     """
     running: set[str] = set()
     for path in sorted((workdir / IDLE_DIR).glob("*.json")):
-        wave = json.loads(path.read_text(encoding="utf-8")).get("active_wave") or {}
+        try:
+            wave = json.loads(path.read_text(encoding="utf-8")).get("active_wave") or {}
+        except (ValueError, AttributeError) as exc:
+            raise RuntimeError(f"damaged idle state, inspect and move aside: {path}") from exc
         expires = _parse_iso(str(wave.get("expires_at") or ""))
-        if expires and expires > _now():
+        if expires and expires + ABANDONED > _now():
             running |= {t["item_id"] for t in wave.get("tasks", [])}
     tried: dict[str, datetime] = {}
     log = workdir / IDLE_DIR / "waves.jsonl"
     for line in log.read_text(encoding="utf-8").splitlines() if log.exists() else []:
-        row = json.loads(line)
-        ended = _parse_iso(row["finished_at"])
-        for result in row["results"]:
+        try:
+            row = json.loads(line)
+            ended, results = _parse_iso(row["finished_at"]), row["results"]
+        except (ValueError, KeyError, TypeError):
+            continue  # a cut-off append; the other rows still count
+        for result in results:
             if ended and ended > tried.get(result["item_id"], datetime.min.replace(tzinfo=timezone.utc)):
                 tried[result["item_id"]] = ended
     return running, tried
@@ -259,6 +282,14 @@ def eligible_items(workdir: Path) -> list[dict[str, Any]]:
     return sorted(rows.values(), key=lambda r: (r["ready"] != "yes", PRIORITY_RANK.get(r["priority"].lower(), 4), r["_created"], r["id"]))
 
 
+def worth_waking(workdir: Path, session: str) -> bool:
+    """Whether a wake could lead to anything; saves a model turn when not."""
+    workdir = workdir.resolve()
+    if idle_watch.read_session(workdir, session).get("active_wave"):
+        return True
+    return live_run(workdir) is None and any(r["ready"] != "no" for r in eligible_items(workdir))
+
+
 def candidates(workdir: Path, session: str, limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
     if limit < 1:
         raise BadInput("--limit must be at least 1")
@@ -289,6 +320,8 @@ def check_owned(workdir: Path, value: Any) -> str:
     parts = path.split("/")
     if path.startswith(("/", "~", ":", "-")) or "\\" in path or "`" in path or ".." in parts:
         raise BadInput(f"owns: must be a repository-relative path: {value!r}")
+    if any(c in parts[0] for c in "*?["):
+        raise BadInput(f"owns: start with a directory or file name, not a pattern: {value!r}")
     if parts[0].casefold() in {".git", ".build-loop"}:
         raise BadInput(f"owns: workers may not change {parts[0]}: {value!r}")
     literal = []
@@ -349,9 +382,9 @@ def check_task(workdir: Path, task: Any, items: dict[str, dict[str, Any]], seen:
     if not out["checks"]:
         raise BadInput(f"{item_id}: checks needs at least one command")
     for command in out["checks"]:
-        verdict = classify(workdir, command=command)
-        if verdict["classification"] != "SAFE":
-            raise BadInput(f"{item_id}: check is {verdict['classification']}, workers may not run it: {command}")
+        if CHECK_SHELL.search(command) or not CHECK_ALLOWED.match(command):
+            raise BadInput(f"{item_id}: checks must each be one plain test, lint, type-check or build "
+                           f"command without shell operators: {command}")
     return out
 
 
@@ -518,7 +551,14 @@ def prepare(workdir: Path, session: str, request: Any, *, capacity_path: Path | 
         count, reasons = _reserve(workdir, chunks, reservation_id, int(settings["sharedCapacity"]),
                                   lease, capacity_path)
         if not count:
-            return {"action": "wait", "reasons": reasons}
+            def allow_retry(state: dict[str, Any]) -> dict[str, Any]:
+                waits = int(state.get("waits") or 0)
+                if waits >= MAX_WAIT_RETRIES:
+                    return state
+                return {**state, "waits": waits + 1, "fired_waves": None}
+
+            waits = idle_watch.update_session(workdir, session, allow_retry)["waits"]
+            return {"action": "wait", "reasons": reasons, "retries_used": waits, "max_retries": MAX_WAIT_RETRIES}
 
         brief_dir = workdir / IDLE_DIR / "briefs" / wave_id
         try:
@@ -546,7 +586,8 @@ def prepare(workdir: Path, session: str, request: Any, *, capacity_path: Path | 
             def claim(state: dict[str, Any]) -> dict[str, Any]:
                 if state.get("active_wave"):
                     raise RuntimeError("another wave became active")
-                return {**state, "active_wave": wave, "waves": int(state.get("waves") or 0) + 1}
+                return {**state, "active_wave": wave, "waves": int(state.get("waves") or 0) + 1,
+                        "waits": 0}
 
             idle_watch.update_session(workdir, session, claim)
         except BaseException:

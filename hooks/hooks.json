@@ -129,6 +129,15 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=\"${CLAUDE_PLUGIN_ROOT:-$CLAUDE_PROJECT_DIR}\"; w=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; if [ -f \"$r/scripts/idle_watch.py\" ] && grep -q idleNextMove \"$w/.build-loop/config.json\" 2>/dev/null; then python3 \"$r/scripts/idle_watch.py\" cancel --workdir \"$w\" >/dev/null 2>&1; fi; exit 0",
+            "timeout": 3
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [

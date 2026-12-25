@@ -216,12 +216,12 @@ def test_high_load_alone_admits_one_cloud_worker(repo, cap, monkeypatch):
     assert lease["workers"] == 1 and lease["owns"] == ["src/a.py"]
 
 
-def test_high_memory_waits_and_changes_nothing(repo, cap, monkeypatch):
+def test_high_memory_waits_and_reserves_nothing(repo, cap, monkeypatch):
     host(monkeypatch, memory_percent=90.0)
     before = state(repo)
     out = prep(repo, cap, task("a"), task("b"))
     assert out["action"] == "wait" and any("memory" in r for r in out["reasons"])
-    assert not leases(cap) and state(repo) == before
+    assert not leases(cap) and state(repo) == {**before, "waits": 1}
     assert not (repo / ".build-loop/idle/briefs").exists()
 
 
@@ -333,7 +333,7 @@ def test_finish_releases_records_and_repeats_safely(repo, cap):
     idle_watch.update_session(repo, SESSION, lambda s: {**s, "fired_waves": 7})
     wave = prep(repo, cap, task("a"), task("b"))["wave_id"]
     assert state(repo)["fired_waves"] == 7
-    assert reason(repo) == "wave_active"
+    assert reason(repo) == "wave_needs_finish"
     results = {"results": [{"item_id": "issues:a", "status": "done", "branch": "idle/x", "evidence": "ok"}]}
     with pytest.raises(idle_wave.BadInput):
         idle_wave.finish(repo, SESSION, "other", results, capacity_path=cap)
@@ -353,7 +353,7 @@ def test_expired_wave_asks_for_finish(repo, cap, capsys):
     idle_watch.update_session(repo, SESSION, lambda s: {
         **s, "active_wave": {**s["active_wave"], "expires_at": "2020-01-01T00:00:00+00:00"}})
     out = idle_wave.candidates(repo, SESSION)
-    assert out["reason"] == "wave_expired_needs_finish"
+    assert out["reason"] == "wave_needs_finish"
     command = out["finish_command"]
     assert wave in command and "--results" in command
     assert idle_wave.main(["finish", "--workdir", str(repo), "--session", SESSION, "--wave", wave,
@@ -397,3 +397,88 @@ def test_ready_items_come_before_unclear_ones_of_higher_priority(repo):
     item(repo, "urgent", body="No acceptance written.\n", priority="P0")
     items = idle_wave.candidates(repo, SESSION)["items"]
     assert [i["ready"] for i in items] == ["yes", "yes", "yes", "unclear"]
+
+
+# --- unattended safety ------------------------------------------------------
+
+@pytest.mark.parametrize("command", [
+    "rm -rf ~/data", "vercel --prod", "gh pr merge 3", "git push", "bash deploy.sh", "git branch -D main",
+    "pytest -q; rm -rf x", "pytest -q && git push", "pytest $(git push)", "npm publish", "npm run deploy",
+    "bash ../test_x.sh", "bash /tmp/test_x.sh", "python3 -c 'print(1)'", "make deploy", "npm testing",
+])
+def test_only_plain_check_commands_are_accepted(repo, cap, command):
+    with pytest.raises(idle_wave.BadInput, match="checks must each be"):
+        prep(repo, cap, task("a", checks=[command]))
+    assert leases(cap) == {} and state(repo)["waves"] == 0
+
+
+@pytest.mark.parametrize("command", [
+    "python3 -m pytest tests/test_a.py -q", "cargo test -p rally-cli", "npm run test:unit", "npx tsc --noEmit",
+    "bash tests/hooks/test_x.sh", "python3 scripts/hook_budget_lint.py --hooks hooks/hooks.json",
+])
+def test_usual_check_commands_are_accepted(repo, cap, command):
+    assert prep(repo, cap, task("a", checks=[command]))["action"] == "launch"
+
+
+def test_a_returning_user_stops_the_wave(repo, cap):
+    idle_watch.update_session(repo, SESSION, lambda s: {
+        **s, "last_fired_at": "2026-01-01T00:00:00Z", "last_user_at": "2026-01-01T00:00:01Z"})
+    assert prep(repo, cap, task("a"))["reason"] == "user_returned"
+    idle_watch.update_session(repo, SESSION, lambda s: {**s, "last_fired_at": "2026-01-01T00:00:02Z"})
+    assert prep(repo, cap, task("a"))["action"] == "launch"
+
+
+def expire(repo, hours):
+    then = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    idle_watch.update_session(repo, SESSION, lambda s: {**s, "active_wave": {**s["active_wave"], "expires_at": then}})
+
+
+def test_an_expired_unfinished_wave_still_holds_its_items_for_a_day(repo, cap):
+    prep(repo, cap, task("a"))
+    offered = lambda: {i["id"] for i in idle_wave.candidates(repo, "other")["items"]}
+    expire(repo, 1)
+    assert "issues:a" not in offered()
+    expire(repo, 25)
+    assert "issues:a" in offered()
+
+
+def test_waiting_for_room_allows_three_retries(repo, cap, monkeypatch):
+    monkeypatch.setattr(idle_wave.supervisor, "host_signals", lambda workdir: {**QUIET, "memory_percent": 90.0})
+    for used in (1, 2, 3, 3):
+        idle_watch.update_session(repo, SESSION, lambda s: {**s, "fired_waves": 0})
+        assert prep(repo, cap, task("a"))["retries_used"] == used
+    assert state(repo)["fired_waves"] == 0
+
+
+def test_damaged_files(repo, cap):
+    (repo / ".build-loop/idle").mkdir()
+    (repo / ".build-loop/idle/waves.jsonl").write_text('{"wave_id": "w", "resu')
+    assert idle_wave.candidates(repo, SESSION)["action"] == "choose"
+    (repo / ".build-loop/idle/peer.json").write_text("")
+    with pytest.raises(RuntimeError, match="peer.json"):
+        idle_wave.candidates(repo, SESSION)
+
+
+def test_worth_waking(repo, cap):
+    assert idle_wave.worth_waking(repo, SESSION)
+    prep(repo, cap, task("a"))
+    for path in (repo / ".build-loop/issues").glob("*.md"):
+        path.unlink()
+    assert idle_wave.worth_waking(repo, SESSION) and not idle_wave.worth_waking(repo, "other")
+
+
+def test_the_contract_example_is_a_valid_request(repo, cap):
+    text = (Path(idle_wave.__file__).parents[1] / "references/idle-next-move.md").read_text()
+    request = json.loads(re.search(r"```json\n(\{\"tasks\".*?)```", text, re.S).group(1))
+    item(repo, "slug")
+    out = idle_wave.prepare(repo, SESSION, request, capacity_path=cap)
+    assert out["action"] == "launch"
+    example = re.search(r"```json\n(\{\"results\".*?)```", text, re.S).group(1)
+    assert idle_wave.finish(repo, SESSION, out["wave_id"], json.loads(example), capacity_path=cap)["counts"]["done"] == 1
+
+
+def test_a_subdirectory_is_not_accepted_as_the_repository(repo, cap):
+    (repo / "src/.build-loop").mkdir()
+    (repo / "src/.build-loop/config.json").write_text((repo / ".build-loop/config.json").read_text())
+    with pytest.raises(idle_wave.BadInput, match="repository root"):
+        idle_wave.prepare(repo / "src", SESSION, {"tasks": [task("a")]}, capacity_path=cap)

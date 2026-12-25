@@ -51,6 +51,9 @@ def repo(tmp_path: Path) -> Path:
     root.mkdir()
     configure(root)
     append(root, type="user", timestamp=stamp(-60))
+    (root / ".build-loop/issues").mkdir()
+    (root / ".build-loop/issues/a.md").write_text(
+        "---\nstatus: open\ntitle: Item a\n---\n## Acceptance\n- tests pass\n")
     return root
 
 
@@ -200,7 +203,8 @@ def test_turning_the_feature_off_ends_the_wait(repo):
     assert finish(proc) == (0, "")
 
 
-@pytest.mark.parametrize("fields", [{"active_wave": {"id": "w"}}, {"waves": 3}])
+@pytest.mark.parametrize("fields", [
+    {"waves": 3}, {"waves": 1, "fired_waves": 1}, {"waves": 1, "fired_waves": 1, "active_wave": {"wave_id": "w"}}])
 def test_state_that_blocks(repo, fields):
     put_state(repo, **fields)
     assert run_wait(repo) == (0, "")
@@ -380,3 +384,50 @@ def test_enable_refuses_an_unusable_config(repo, content):
     result = cli(repo, "enable")
     assert result.returncode == 1 and "nothing changed" in result.stderr
     assert path.read_text() == content
+
+
+# --- last-moment changes ----------------------------------------------------
+
+@pytest.mark.parametrize("change", ["timer", "halt"])
+def test_a_change_just_before_the_claim_prevents_the_wake(repo, monkeypatch, change):
+    real, calls = idle_watch.update_session, []
+
+    def update(workdir, session_id, apply):
+        calls.append(1)
+        if len(calls) == 2:  # the claim
+            if change == "timer":
+                real(workdir, session_id, lambda s: {**s, "timer_id": "newer"})
+            else:
+                (repo / ".build-loop/halt").touch()
+        return real(workdir, session_id, apply)
+
+    monkeypatch.setattr(idle_watch, "_host_is_busy", lambda workdir: False)
+    monkeypatch.setattr(idle_watch, "update_session", update)
+    assert idle_watch._wait(repo, json.loads(hook(repo)), 0.05, 0.02) == 0
+    assert len(calls) == 2 and state(repo)["last_fired_at"] is None
+
+
+def test_an_empty_backlog_does_not_wake(repo):
+    for path in (repo / ".build-loop/issues").glob("*.md"):
+        path.unlink()
+    assert run_wait(repo) == (0, "")
+    assert state(repo)["last_fired_at"] is None
+
+
+def test_an_interrupted_wave_wakes_once_even_at_the_limit(repo):
+    put_state(repo, waves=3, fired_waves=2, active_wave={"wave_id": "w"})
+    assert run_wait(repo)[0] == 2
+    assert run_wait(repo) == (0, "")
+
+
+def test_a_rewritten_transcript_counts_as_activity(repo):
+    path = Path(json.loads(hook(repo))["transcript_path"])
+    offset = path.stat().st_size
+    path.write_text("")
+    assert idle_watch._activity(path, offset, datetime.now(timezone.utc))[0] is True
+
+
+def test_session_end_payload_cancels_without_resetting(repo):
+    put_state(repo, waves=2, timer_id="old")
+    cli(repo, "cancel", stdin=json.dumps({"session_id": SESSION, "reason": "clear"}))
+    assert (state(repo)["waves"], state(repo)["timer_id"]) == (2, "")

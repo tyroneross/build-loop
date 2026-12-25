@@ -43,13 +43,14 @@ def test_only_the_stop_hook_can_wake_and_it_outlasts_the_longest_idle_period():
     stop = entry("Stop")
     assert stop["asyncRewake"] is True and stop["timeout"] > 3000
     assert not entry("UserPromptSubmit").get("asyncRewake")
+    assert entry("SessionEnd")["command"] == entry("UserPromptSubmit")["command"]
 
 
 def test_a_repository_without_the_setting_never_starts_python(tmp_path):
     plugin = fake_plugin(tmp_path)
     for number, config in enumerate((None, {"autonomy": {}})):
         root = project(tmp_path / str(number), config)
-        for event in ("Stop", "UserPromptSubmit"):
+        for event in ("Stop", "UserPromptSubmit", "SessionEnd"):
             assert run(event, root, plugin).returncode == 0
         assert not (root / "ran").exists()
 
