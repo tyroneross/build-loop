@@ -91,9 +91,9 @@ Read `plan_path`. Confirm the frontmatter has all required fields (`id`, `dimens
 
 **Write working-state checkpoint 1** (per "Working-state writes" above): initial state with `--status planning`.
 
-### Step 2 — Read every file in `files_touched`
+### Step 2 — Read every file in `files_touched` and its connections
 
-Read all listed files first. Form the full picture before editing anything. Match the plan's evidence (file:line) against the current content — if the lines don't match (file has moved on since the plan was written), return `{"status": "evidence_stale", "files": [...]}` and let the orchestrator regenerate the plan.
+Read all listed files first. Then read the code they connect to: the plan's `## Read-Before-Edit Map` connections when present, otherwise the callers and dependencies of each function you will change, following `${CLAUDE_PLUGIN_ROOT}/skills/build-loop/references/build-principles.md` §"Read the code first". Reading outside `files_touched` is allowed; editing there is not. If a connected file must change too, return `scope_breach` (Hard rule 1). Form the full picture before editing anything. Match the plan's evidence (file:line) against the current content — if the lines don't match (file has moved on since the plan was written), return `{"status": "evidence_stale", "files": [...]}` and let the orchestrator regenerate the plan.
 
 ### Step 3 — Apply the fix
 

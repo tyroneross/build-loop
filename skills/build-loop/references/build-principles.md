@@ -2,6 +2,17 @@
 
 Owner rule (2026-11-20): engineering principles shape the code from the start and are checked at the end. At the start they guide; at the end they verify. Code Audit's `code-principles` skill is the source when installed; the questions below are the self-sufficient fallback and name the matching Code Audit rule.
 
+## Read the code first
+
+Applies to planning, editing and review, on every path including Direct work.
+
+- **Read what you cite or change.** Open the current source of every function, file or contract that the plan relies on, the change edits or a review finding names. A search hit, graph, summary, file name or memory helps you find code. It does not replace reading it. In a large file, read the whole function or section plus the definitions it uses.
+- **Follow its connections one step each way.** Find what calls or imports it, what it calls, and the data, config, events or commands it shares with other code. Use `code-intel refs "<file>::<symbol>"` for callers. `ready: false` means unknown, so search the source as well. Strings, config keys, hooks and command names need a text search, because symbol tools miss them.
+- **Read the connected code that the change could affect.** Go further only when an input, output, error, order or stored format changes. If there are too many callers to read, group them by how they use the code, read one of each kind and state the count.
+- **Say what you could not read.** Mark that behavior unverified. Do not plan, edit or approve on a guess.
+
+A typo or wording edit that cannot change behavior needs only the text around it.
+
 ## Before building: think about these
 
 Answer only the questions the change touches, one line each, in the plan's `## Build Principles` section. Pass the answers to every implementer brief. These are prompts for judgment, not a gate.

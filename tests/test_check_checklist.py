@@ -123,9 +123,9 @@ Mobile app changes.
 
 ## Read-Before-Edit Map
 
-| Chunk/Work item | Read first | Why it matters | Edit after |
-|---|---|---|---|
-| Summarise endpoint | lib/api-auth-guard.ts | Reuse auth boundary | app/api/summarise/route.ts |
+| Chunk/Work item | Read first | Why it matters | Connections | Edit after |
+|---|---|---|---|---|
+| Summarise endpoint | lib/api-auth-guard.ts | Reuse auth boundary | Called by the client form | app/api/summarise/route.ts |
 
 ## F-Criteria (functional)
 
@@ -547,9 +547,9 @@ Context: Auth provider choice. Alternatives: NextAuth (more boilerplate), Clerk 
 
 ## Read-Before-Edit Map
 
-| Chunk/Work item | Read first | Why it matters | Edit after |
-|---|---|---|---|
-| Summarise endpoint | lib/api-auth-guard.ts, ADR-001, ADR-002 | Preserve auth and low-reversibility decisions | app/api/summarise/route.ts |
+| Chunk/Work item | Read first | Why it matters | Connections | Edit after |
+|---|---|---|---|---|
+| Summarise endpoint | lib/api-auth-guard.ts, ADR-001, ADR-002 | Preserve auth and low-reversibility decisions | Called by the client form | app/api/summarise/route.ts |
 
 ## F-Criteria (functional)
 
@@ -872,9 +872,9 @@ def _implementation_plan_for_accuracy_sections(*, include_sections: bool) -> str
 
 ## Read-Before-Edit Map
 
-| Chunk/Work item | Read first | Why it matters | Edit after |
-|---|---|---|---|
-| Widget create | app/api/widgets/route.ts | Preserve route contract | app/api/widgets/route.ts |
+| Chunk/Work item | Read first | Why it matters | Connections | Edit after |
+|---|---|---|---|---|
+| Widget create | app/api/widgets/route.ts | Preserve route contract | Called by the client form | app/api/widgets/route.ts |
 """
     return f"""\
 # Plan: Accuracy Sections
@@ -1124,6 +1124,15 @@ class TestStructuralWarningsItems20To22:
             "item_21_single_shot_guardrails",
             "item_22_read_before_edit_map",
         }.issubset(warn_ids)
+
+    def test_read_before_edit_map_without_connections_warns(self, tmp_path: Path) -> None:
+        plan = tmp_path / "plan.md"
+        text = _implementation_plan_for_accuracy_sections(include_sections=True)
+        plan.write_text(text.replace("| Connections |", "| Notes |"), encoding="utf-8")
+        _, payload = _run(plan)
+        item = [w for w in payload["structural_warnings"]
+                if w["item_id"] == "item_22_read_before_edit_map"]
+        assert item and "connections" in item[0]["message"]
 
     def test_implementation_plan_with_accuracy_sections_no_item20_to_22_warnings(
         self, tmp_path: Path

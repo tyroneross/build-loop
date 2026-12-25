@@ -183,7 +183,7 @@ _READ_BEFORE_EDIT_SECTION_RE = re.compile(
     r"^##\s+Read-Before-Edit\s+Map\b", re.IGNORECASE | re.MULTILINE)
 _CAPABILITY_GAP_REQUIRED_TERMS = ("current", "target", "gap", "validation")
 _SINGLE_SHOT_REQUIRED_TERMS = ("guardrail", "prevents", "evidence")
-_READ_BEFORE_EDIT_REQUIRED_TERMS = ("read first", "why", "edit after")
+_READ_BEFORE_EDIT_REQUIRED_TERMS = ("read first", "why", "connections", "edit after")
 
 
 def check_item_15_synthesis_dimensions(plan_text: str) -> tuple[str, str | None]:

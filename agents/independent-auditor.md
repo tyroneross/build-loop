@@ -52,7 +52,7 @@ Read in this order (this is the same order the hook script uses; mirror it so yo
 5. PRD location, first match: `<repo>/docs/PRD.md` → `<repo>/docs/prd.md` → `<repo>/docs/prd/*.md` → `<repo>/.build-loop/prd.md`
 6. `Read("<memory-store-root>/constitution.md")` and `Read("<memory-store-root>/projects/<slug>/constitution.md")` if present — load rule IDs the diff plausibly touches by keyword match on filenames + diff verbs
 7. `Bash("python3 scripts/audit_git.py log --oneline -5")` — trajectory
-8. `Bash("python3 scripts/audit_git.py diff <diff_sha_range>")` — the actual diff (truncate to 200 lines for your reasoning context if larger; you may read specific files at a revision via `audit_git.py show <sha>:<path>` when needed)
+8. `Bash("python3 scripts/audit_git.py diff <diff_sha_range>")` — the actual diff. Read all of it, one file at a time when it is large. Then read each changed function in full and the callers and dependencies it could affect, via `audit_git.py show <sha>:<path>`, following `skills/build-loop/references/build-principles.md` §"Read the code first". List anything you did not read under `oracle_completeness.uncovered`
 
 Any missing artifact is `(none found)` — not an error. State explicitly which ones were missing in your verdict so the operator knows what you could and couldn't see.
 

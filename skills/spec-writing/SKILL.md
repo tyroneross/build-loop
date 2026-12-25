@@ -435,13 +435,14 @@ Reject generic rules like "keep it simple" unless they cite the exact file, scop
 - **Chunk/Work item** — the commit, feature, or task.
 - **Read first** — exact files, tests, contracts, docs, or search commands.
 - **Why it matters** — the invariant or coupling the read protects.
+- **Connections** — callers, dependencies, and shared data, config, events or commands. Write `none found` with the search used when there are none.
 - **Edit after** — exact files/directories to modify only after the reads are complete.
 
 **How to check:**
 
 ```bash
 grep -n "## Read-Before-Edit Map" .build-loop/plans/<feature-slug>.md
-grep -in "read first\|why\|edit after" .build-loop/plans/<feature-slug>.md
+grep -in "read first\|why\|connections\|edit after" .build-loop/plans/<feature-slug>.md
 ```
 
 The map must be repo-grounded. "Review existing code" is insufficient; name the files or the command that finds them.
@@ -572,9 +573,9 @@ Report: <what comes back, in what shape>
 
 ## Read-Before-Edit Map
 
-| Chunk/Work item | Read first | Why it matters | Edit after |
-|---|---|---|---|
-| ... | ... | ... | ... |
+| Chunk/Work item | Read first | Why it matters | Connections | Edit after |
+|---|---|---|---|---|
+| ... | ... | ... | ... | ... |
 
 ## F-Criteria (functional)
 
