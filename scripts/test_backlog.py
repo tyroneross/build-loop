@@ -1332,6 +1332,42 @@ class TestBucketsPromotionAndReconcile(_Base):
         self.assertEqual(fm["workstream"], "dashboard-b")
         self.assertEqual(fm["gated"], "product-decision")
 
+    def _reclassify(self, item_id, **kw):
+        return bl.cmd_update(_NS(
+            repo=str(self.repo), id=item_id, status=None, bucket=kw.get("bucket"),
+            type=kw.get("type"), workstream=None, today="2026-06-20", no_mirror=True,
+        ))
+
+    def test_update_moves_a_fix_into_the_owner_decision_bucket(self):
+        item = self._new(title="pick a store", typ="fix")
+        result = self._reclassify(item["id"], type="decision", bucket="decision")
+        fm, _ = bl.read_item(Path(result["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("decision", "decision"))
+        self.assertEqual(result["type"], {"from": "fix", "to": "decision"})
+        index = (self.repo / ".build-loop" / "backlog" / "INDEX.md").read_text(encoding="utf-8")
+        self.assertIn("- User decisions: 1", index)
+
+    def test_update_moves_a_decision_back_to_planned_work(self):
+        item = self._new(title="choose", typ="decision")
+        result = self._reclassify(item["id"], type="fix", bucket="planned")
+        fm, _ = bl.read_item(Path(result["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("fix", "planned"))
+
+    def test_bucket_decision_alone_names_the_command_that_succeeds(self):
+        item = self._new(title="pick a store", typ="fix")
+        with self.assertRaises(ValueError) as caught:
+            self._reclassify(item["id"], bucket="decision")
+        message = str(caught.exception)
+        self.assertIn(f"backlog.py update {item['id']}", message)
+        self.assertIn("--type decision --bucket decision", message)
+        fm, _ = bl.read_item(Path(item["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("fix", "planned"))
+
+    def test_update_rejects_an_unknown_type(self):
+        item = self._new(title="pick a store", typ="fix")
+        with self.assertRaises(ValueError):
+            self._reclassify(item["id"], type="chore")
+
     def test_planned_promotes_to_active_queue(self):
         item = self._new(title="ship parser", workstream="parser")
         result = bl.cmd_promote(_NS(

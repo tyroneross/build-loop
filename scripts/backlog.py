@@ -28,7 +28,7 @@ Subcommands::
                      [--priority P2] [--status open] [--gated none]
                      [--entities a,b] [--provenance-source ...] [--provenance-ref ...]
                      [--evidence p1,p2] [--owner ...] [--review-days 30] [--today YYYY-MM-DD]
-    backlog.py update <ID> --repo <path> [--status <s>] [--bucket <b>]
+    backlog.py update <ID> --repo <path> [--status <s>] [--bucket <b>] [--type <t>]
                      [--workstream <name>] [--today YYYY-MM-DD] [--no-mirror]
     backlog.py promote <ID> --repo <path> [--target-branch <branch>]
                       [--approval-file <receipt.json>] [--worktree <path>]
@@ -1860,8 +1860,12 @@ def cmd_update(args: argparse.Namespace) -> dict[str, Any]:
     status = getattr(args, "status", None)
     bucket = getattr(args, "bucket", None)
     workstream = getattr(args, "workstream", None)
-    if status is None and bucket is None and workstream is None:
-        raise ValueError("update requires at least one of --status, --bucket, or --workstream")
+    new_type = getattr(args, "type", None)
+    if status is None and bucket is None and workstream is None and new_type is None:
+        raise ValueError(
+            "update requires at least one of --status, --bucket, --type, or --workstream")
+    if new_type is not None and new_type not in TYPE_VALUES:
+        raise ValueError(f"--type must be one of {TYPE_VALUES}, got {new_type!r}")
     if status is not None and status not in STATUS_VALUES:
         raise ValueError(f"--status must be one of {STATUS_VALUES}, got {status!r}")
     if bucket is not None and bucket not in BUCKET_VALUES:
@@ -1874,15 +1878,27 @@ def cmd_update(args: argparse.Namespace) -> dict[str, Any]:
     old_status = str(item.get("status"))
     old_bucket = str(item.get("bucket"))
     old_workstream = str(item.get("workstream"))
+    old_type = str(item.get("type"))
+    next_type = new_type if new_type is not None else old_type
     next_status = status if status is not None else old_status
     next_bucket = bucket if bucket is not None else old_bucket
     next_workstream = workstream if workstream is not None else old_workstream
-    if next_bucket == "decision" and str(item.get("type")) != "decision":
-        raise ValueError("bucket decision requires type decision")
-    if str(item.get("type")) == "decision" and next_bucket != "decision":
-        raise ValueError("type decision must remain in bucket decision")
-    changed = (old_status, old_bucket, old_workstream) != (
-        next_status, next_bucket, next_workstream
+    # Type and bucket move together for decisions. An item that turns out to be
+    # the owner's call (or stops being one) is reclassified in one command; the
+    # refusal names that command, because an agent that hits a bare refusal
+    # lists the item in prose instead (retro BUIL-BACKLOG-m4rr77bj3k1fqj7m3vn2g).
+    if next_bucket == "decision" and next_type != "decision":
+        raise ValueError(
+            f"bucket decision requires type decision; this item is type {next_type}. "
+            f"Run: backlog.py update {args.id} --repo <repo> --type decision --bucket decision")
+    if next_type == "decision" and next_bucket != "decision":
+        target = next_bucket if bucket is not None else "planned"
+        raise ValueError(
+            f"type decision must stay in bucket decision. To move this item out, give it "
+            f"another type. Run: backlog.py update {args.id} --repo <repo> "
+            f"--type <{'|'.join(t for t in TYPE_VALUES if t != 'decision')}> --bucket {target}")
+    changed = (old_status, old_bucket, old_workstream, old_type) != (
+        next_status, next_bucket, next_workstream, next_type
     )
 
     # A reopened archived item must return to items/ or it stays invisible: the
@@ -1900,6 +1916,7 @@ def cmd_update(args: argparse.Namespace) -> dict[str, Any]:
     if changed:
         item["status"] = next_status
         item["bucket"] = next_bucket
+        item["type"] = next_type
         item["workstream"] = next_workstream
         if next_bucket == "initiative" and item.get("gated") == "none":
             item["gated"] = "product-decision"
@@ -1932,6 +1949,7 @@ def cmd_update(args: argparse.Namespace) -> dict[str, Any]:
         "changed": changed,
         "status": {"from": old_status, "to": next_status},
         "bucket": {"from": old_bucket, "to": next_bucket},
+        "type": {"from": old_type, "to": next_type},
         "workstream": {"from": old_workstream, "to": next_workstream},
         "updated": today if changed else item.get("updated"),
         "unarchived": unarchive,
@@ -2354,6 +2372,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Override project slug (worktree/CI checkout).")
     pu.add_argument("--status", default=None, choices=STATUS_VALUES)
     pu.add_argument("--bucket", default=None, choices=BUCKET_VALUES)
+    pu.add_argument("--type", default=None, choices=TYPE_VALUES,
+                    help="Reclassify the item. Type decision and bucket decision move together.")
     pu.add_argument("--workstream", default=None)
     pu.add_argument("--today", default=None)
     pu.add_argument("--no-mirror", action="store_true",

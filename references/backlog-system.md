@@ -181,6 +181,8 @@ python3 scripts/backlog.py new --repo <path> --area search --type debt \
     --today 2026-06-16
 # update without drifting INDEX or mirror
 python3 scripts/backlog.py update <ID> --repo <path> --status in-progress
+# an item that turns out to be the owner's call: type and bucket move together
+python3 scripts/backlog.py update <ID> --repo <path> --type decision --bucket decision
 # promote eligible work into .build-loop/queue/<ID>.md
 python3 scripts/backlog.py promote <ID> --repo <path> --outcome "keyword search works"
 # lossless three-store reconciliation; add --apply only after reviewing the plan
