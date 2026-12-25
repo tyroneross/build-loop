@@ -283,3 +283,14 @@ def test_drain_holds_store_during_apply(monkeypatch, tmp_path):
     pq.drain(tmp_path, memory_root=str(mem))
     assert observed["busy_during_apply"] is True     # held during apply
     assert pq.store_busy(mem) is False               # released after
+
+
+def test_queued_lesson_keeps_prework_kind(monkeypatch, tmp_path):
+    import memory_writer
+
+    captured = {}
+    monkeypatch.setattr(memory_writer, "write", lambda **kwargs: captured.update(kwargs) or kwargs)
+    record = {"payload": {"name": "cache", "type": "lesson", "memory_kind": "optimization"}}
+    pq._apply_lesson(record, tmp_path, None)
+    assert captured["extra_frontmatter"] == {"memory_kind": "optimization"}
+    assert captured["type_"] == "lesson"

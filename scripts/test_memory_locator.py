@@ -503,3 +503,43 @@ def test_failed_read_log_keeps_results_without_phantom_receipt(tmp_path):
     assert receipt["results"][0]["path"] == "lessons/cobalt.md"
     assert receipt["telemetry_correlation_id"] is None
     assert "telemetry_write_failed" in receipt["reasons"]
+
+
+@pytest.mark.parametrize("fields,expected", [
+    ("type: user-preference", "personal-preference"),
+    ("type: pattern", "engineering-pattern"),
+    ("type: debug-fix", "failure-prevention"),
+    ("type: lesson\nname: latency comparison", "optimization"),
+    ("type: lesson\nname: duplicate receipts", "failure-prevention"),
+    ("type: lesson\nmemory_kind: engineering-pattern", "engineering-pattern"),
+    ("type: pattern\nmemory_kind: optimization", "optimization"),
+    ("type: lesson", None),
+    ("type: pattern\nstatus: superseded", None),
+    ("type: pattern\nstatus: draft", None),
+])
+def test_prework_matched_source_only(tmp_path, fields, expected):
+    note = tmp_path / "note.md"
+    note.write_text(f"---\n{fields}\ndescription: Check the result.\n---\nPrivate body.")
+    evidence = {"available": True, "source_sha256": hashlib.sha256(note.read_bytes()).hexdigest()}
+    row = {"path": note.name, "coverage": 1, "evidence": evidence}
+    locator._attach_prework(row, tmp_path)
+    assert row.get("memory_kind") == expected
+    assert row.get("summary") == ("Check the result." if expected else None)
+
+
+@pytest.mark.parametrize("coverage,available,changed,desc", [
+    (0.2, True, False, "Weak match."),
+    (1, False, False, "Unavailable."),
+    (1, True, True, "Changed."),
+    (1, True, False, "Authorization: Bearer fake-token"),
+    (1, True, False, "Only " * 90 + "when offline."),
+])
+def test_prework_withheld(tmp_path, coverage, available, changed, desc):
+    note = tmp_path / "note.md"
+    note.write_text(f"---\ntype: pattern\ndescription: {desc}\n---\nBody.")
+    evidence = {"available": available, "source_sha256": hashlib.sha256(note.read_bytes()).hexdigest()}
+    if changed:
+        note.write_text("---\ntype: pattern\ndescription: Replacement.\n---\nBody.")
+    row = {"path": note.name, "coverage": coverage, "evidence": evidence}
+    locator._attach_prework(row, tmp_path)
+    assert "summary" not in row
