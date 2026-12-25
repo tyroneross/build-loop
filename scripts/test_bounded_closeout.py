@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -212,7 +213,7 @@ class BoundedCloseoutTests(unittest.TestCase):
             self.assertEqual(r["outcome"], "partial")
 
     def _close_both_ways(self, *extra, src="x = 3\n", untracked=None, state=None,
-                         first=None, commit=True):
+                         first=None, commit=True, move=False, untrack=False):
         """Close the same change with each writer; both must store the same result."""
         bl = next((p for p in (HERE.parent / "target/debug/bl", HERE.parent / "bin/native/bl")
                    if p.is_file()), None)
@@ -232,6 +233,13 @@ class BoundedCloseoutTests(unittest.TestCase):
                 if commit:
                     subprocess.run(["git", "-C", td, "-c", "user.name=T", "-c",
                                     "user.email=t@example.com", "commit", "-qam", "c"], check=True)
+                if move:
+                    target = "src/moved.py"
+                    subprocess.run(["git", "-C", td, "mv", "src/a.py", target], check=True)
+                    subprocess.run(["git", "-C", td, "-c", "user.name=T", "-c",
+                                    "user.email=t@example.com", "commit", "-qm", "move"], check=True)
+                if untrack:
+                    subprocess.run(["git", "-C", td, "rm", "-q", "--cached", target], check=True)
                 (root / ".build-loop").mkdir()
                 state_path = root / ".build-loop/state.json"
                 if state:
@@ -298,6 +306,124 @@ class BoundedCloseoutTests(unittest.TestCase):
             (root / "src/b.py").write_text("", encoding="utf-8")
             self.assertEqual(size(["src/b.py"], "HEAD~1..HEAD"), {"lines_changed": 60},
                              "uncommitted edits count beside a range")
+
+    def test_size_needs_every_named_path_and_follows_moves(self) -> None:
+        big = "".join(f"y{i} = {i}\n" for i in range(400))
+
+        def git(at: Path, *args: str) -> None:
+            subprocess.run(["git", "-C", str(at), "-c", "user.name=T", "-c",
+                            "user.email=t@example.com", *args], capture_output=True, check=True)
+
+        def repo(at: Path) -> Path:
+            (at / "src").mkdir(parents=True)
+            git(at, "init", "-q")
+            for name, text in ((".gitignore", "*.cache\n"), ("src/a.py", "x = 1\n"), ("src/z.py", big)):
+                (at / name).write_text(text, encoding="utf-8")
+                git(at, "add", "."), git(at, "commit", "-qm", name)
+            (at / "src/a.py").write_text("x = 2\n", encoding="utf-8")
+            return at
+
+        def size(*files: str, at: str = ".", rng: str | None = None):
+            where = root / at
+            resolved = bounded_closeout._git_changed_files(where, rng)[0]
+            return bounded_closeout._size_context(where, rng, resolved, list(files))["lines_changed"]
+
+        def stored(at: Path) -> dict[str, bytes]:
+            """Everything git keeps for the repository."""
+            return {str(f): f.read_bytes() for f in (at / ".git").rglob("*") if f.is_file()}
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            root, other = repo(base / "main"), repo(base / "other")
+            (other / "src/big.py").write_text(big, encoding="utf-8")
+            nested = repo(root / "nested")
+            (nested / "src/x.py").write_text(big, encoding="utf-8")
+            (root / "real").mkdir()
+            (root / "real/n.py").write_text(big, encoding="utf-8")
+            os.symlink("real", root / "link")
+            git(root, "update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",module")
+            unmeasured = ("src/typo.py", str(other / "src/big.py"), "../other/src/big.py",
+                          "nested/src/x.py", "nested", "link/n.py", "module")
+            for name in unmeasured:
+                with self.subTest(name=name):
+                    self.assertIsNone(size("src/a.py", name))
+                    self.assertIsNone(size(name))
+            self.assertIsNone(size("src/a.py", "src/typo.py", rng="HEAD~1..HEAD"))
+            (root / "src/z.py").write_text(big, encoding="utf-8")  # same content, new timestamp
+            git(root, "config", "core.splitIndex", "true")
+            before = stored(root)
+            self.assertEqual(size("src/a.py", "real/n.py"), 402)
+            self.assertTrue(stored(root) == before, "measuring writes nothing to the repository")
+            self.assertEqual(size("../real/n.py", "a.py", at="src"), 402)
+
+            (root / "pkg").mkdir()
+            (root / "pkg/new.py").write_text("a\nb\nc\n", encoding="utf-8")
+            (root / "pkg/big.cache").write_text(big, encoding="utf-8")
+            self.assertEqual(size("pkg"), 3, "a directory leaves out what git ignores")
+            self.assertEqual(size("pkg/big.cache"), 400, "an ignored file named itself counts")
+
+        for staged in (False, True):
+            with self.subTest(staged=staged), tempfile.TemporaryDirectory() as td:
+                root = repo(Path(td).resolve())
+                self.assertEqual(size("src/z.py"), 400)
+                move = (lambda a, b: git(root, "mv", a, b)) if staged else (
+                    lambda a, b: (root / a).rename(root / b))
+                move("src/z.py", "src/y.py")
+                self.assertEqual(size("src/y.py"), 400, "the last commit added it, under its old name")
+                git(root, "add", "-A"), git(root, "commit", "-qm", "move")
+                git(root, "commit", "-q", "--allow-empty", "-m", "later")
+                move("src/y.py", "src/w.py")
+                before = stored(root)
+                self.assertEqual(size("src/w.py"), 0, "a pure move")
+                self.assertTrue(stored(root) == before)
+                similar = "".join(f"y{i} = {i}\n" for i in range(300))
+                (root / "src/n.py").write_text(similar, encoding="utf-8")
+                self.assertEqual(size("src/n.py"), 300, "a new file is not the moved one")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            git(root, "init", "-q")
+            (root / "only.py").write_text(big, encoding="utf-8")
+            git(root, "add", "."), git(root, "commit", "-qm", "only")
+            (root / "only.py").write_text(big + "z = 1\n", encoding="utf-8")
+            self.assertEqual(size("only.py"), 401, "the only commit counts beside an edit")
+            (root / "only.py").write_text(big, encoding="utf-8")
+            before = stored(root)
+            bounded_closeout._git_changed_files(root, None)
+            self.assertTrue(stored(root) == before)
+            (root / "only.py").write_text(big + "z = 1\n", encoding="utf-8")
+            git(root, "commit", "-qam", "second")
+            (root / "only.py").write_text(big + "z = 2\n", encoding="utf-8")
+            time.sleep(1.1)
+            self.assertEqual(size("only.py"), 3, "a same-size edit made as the index was written")
+            git(root, "checkout", "-q", "only.py")
+            git(root, "clone", "-q", "--depth", "1", f"file://{root}", str(root / "shallow"))
+            root = root / "shallow"
+            self.assertIsNone(size("only.py"), "a shallow clone hides the commit's size")
+            (root / "only.py").write_text(big, encoding="utf-8")
+            self.assertEqual(size("only.py"), 1)
+            self.assertIsNone(size("only.py", *(f"{'d' * 200}/{i}" for i in range(20000))))
+
+    def test_close_records_a_file_name_that_is_not_utf8(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _init_repo(root)
+            blob = subprocess.run(["git", "-C", td, "rev-parse", "HEAD:src/a.py"],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+            subprocess.run(["git", "-C", td, "update-index", "-z", "--index-info"], check=True,
+                           input=b"100644 " + blob.encode() + b"\tsrc/caf\xe9.py\0")
+            subprocess.run(["git", "-C", td, "-c", "user.name=T", "-c", "user.email=t@example.com",
+                            "commit", "-qm", "c"], check=True)
+            r = run_bounded_closeout(workdir=root, structure="direct", goal="g", reason="r", run_id="r1")
+            row = json.loads((root / ".build-loop/state.json").read_text(encoding="utf-8"))["runs"][-1]
+            self.assertEqual(row["filesTouched"], ["src/caf\\xe9.py"])
+            self.assertEqual(r["outcome"], "pass")
+
+    def test_moves_and_typos_close_alike_in_both_writers(self) -> None:
+        big = "".join(f"y{i} = {i}\n" for i in range(400))
+        self.assertEqual(self._close_both_ways("--file", "src/typo.py"), ("partial", "high"))
+        self.assertEqual(self._close_both_ways(src=big, move=True), ("pass", "skip"))
+        self._close_both_ways(untrack=True)  # only that both agree
 
     def test_close_does_not_wait_for_the_callers_stdin(self) -> None:
         with tempfile.TemporaryDirectory() as td:

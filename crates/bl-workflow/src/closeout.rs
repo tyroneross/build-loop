@@ -230,7 +230,8 @@ fn discover_git_changes(workdir: &Path, explicit_range: Option<&str>) -> (Option
         }
     }
     if let Ok(out) = Command::new("git")
-        .args(["-C", &workdir.to_string_lossy(), "status", "--porcelain"])
+        .args(["-C", &workdir.to_string_lossy()])
+        .args(["--no-optional-locks", "status", "--porcelain"])
         .output()
     {
         if out.status.success() {
@@ -361,9 +362,30 @@ fn changed_lines(
     let mut total = 0;
     let mut seen = std::collections::BTreeSet::new();
     for (scope, whole) in [(range, explicit_range), ("HEAD", false)] {
-        let numstat =
-            git(&["diff", "--numstat", "-z", "--no-renames", scope]).ok_or_else(delegate)?;
-        for row in numstat.split('\0').filter(|r| !r.is_empty()) {
+        let out = git(&[
+            "-c",
+            "diff.autoRefreshIndex=false",
+            "diff",
+            "--raw",
+            "--numstat",
+            "-z",
+            "-M",
+            "--ignore-submodules=none",
+            scope,
+        ])
+        .ok_or_else(delegate)?;
+        let mut rows = out.split('\0').filter(|r| !r.is_empty());
+        while let Some(row) = rows.next() {
+            if let Some(raw) = row.strip_prefix(':') {
+                let cols: Vec<&str> = raw.split(' ').collect();
+                let submodule = cols.iter().take(2).any(|mode| *mode == "160000");
+                // A deletion may be a move, or a file git no longer tracks.
+                if submodule || cols.last().is_some_and(|s| s.starts_with(['R', 'D'])) {
+                    return Err(delegate());
+                }
+                rows.next(); // the path, which the counts repeat
+                continue;
+            }
             let mut cols = row.splitn(3, '\t');
             let (added, removed, path) = (cols.next(), cols.next(), cols.next().unwrap_or(""));
             if whole || files.iter().any(|f| f == path) {

@@ -21,7 +21,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -116,20 +117,21 @@ def _git_changed_files(workdir: Path, diff_range: str | None) -> tuple[str | Non
             ["git", "-C", str(workdir), "diff", "--name-only", "-z", resolved_range],
             capture_output=True,
             text=True,
+            errors="surrogateescape",
             check=False,
         )
         if diff.returncode == 0:
             files = [name for name in diff.stdout.split("\0") if name]
             return resolved_range, files
     status = subprocess.run(
-        ["git", "-C", str(workdir), "status", "--porcelain"],
+        ["git", "-C", str(workdir), "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"],
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if status.returncode == 0:
-        files = [line[3:].strip() for line in status.stdout.splitlines() if len(line) > 3]
-        return None, [f for f in files if f]
+        return None, [entry[3:] for entry in status.stdout.split("\0") if len(entry) > 3]
     return None, []
 
 
@@ -137,17 +139,21 @@ def _size_context(workdir: Path, diff_range: str | None, resolved_range: str | N
                   files: list[str]) -> dict[str, int | None]:
     """`{"lines_changed": n}` for the review profile.
 
-    n is None when git shows no change to what the caller named (a mistyped file,
-    a wrong range): the profile treats unknown size as high risk. Empty when there
-    is nothing to measure or no git. An explicit range is measured whole; without
-    one, only the listed files count, so an unrelated last commit does not.
-    Uncommitted edits to the listed files count either way.
+    n is None unless git measured a change for every name the caller gave (a
+    mistyped file, another repository, a submodule, a wrong range): the profile
+    treats unknown size as high risk. Empty when there is nothing to measure or no
+    git. An explicit range is measured whole; without one, only the listed files
+    count, so an unrelated last commit does not. Uncommitted edits to the listed
+    files count either way. Git has no line count for binary files; they add 0.
     """
     if not files and not diff_range:
         return {}
+    unknown: dict[str, int | None] = {"lines_changed": None}
+    env = dict(os.environ)
 
     def git(*args: str, cwd: Path = workdir) -> str | None:
-        out = subprocess.run(["git", "-C", str(cwd), "--literal-pathspecs", *args],
+        out = subprocess.run(["git", "-C", str(cwd), "-c", "core.splitIndex=false",
+                              "--literal-pathspecs", *args], env=env,
                              stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="surrogateescape", check=False)
         return out.stdout if out.returncode == 0 else None
 
@@ -157,51 +163,92 @@ def _size_context(workdir: Path, diff_range: str | None, resolved_range: str | N
     root = Path(top.rstrip("\n"))
     # A caller below the root may name files from either place.
     prefix = os.path.relpath(workdir.resolve(), root.resolve())
-    wanted = set()
+    names = []
     for name in files:
         if os.path.isabs(name):
-            wanted.add(os.path.relpath(os.path.realpath(name), root.resolve()))
+            paths = {os.path.relpath(os.path.realpath(name), root.resolve())}
         else:
-            wanted |= {os.path.normpath(name), os.path.normpath(os.path.join(prefix, name))}
+            paths = {os.path.normpath(name), os.path.normpath(os.path.join(prefix, name))}
+        names.append({p for p in paths if p.split(os.sep)[0] != os.pardir})
+    wanted = set().union(*names)
 
-    def listed(path: str) -> bool:
-        return any(w == "." or path == w or path.startswith(w + "/") for w in wanted)
+    def within(path: str) -> set[str]:
+        """The path and every folder above it, the root being "."."""
+        return {path, *map(str, PurePosixPath(path).parents)}
 
-    def sizes(*scope: str, whole: bool = False) -> list[int] | None:
-        """Lines per changed file, a rename counting only its edits."""
-        out = git("diff", "--numstat", "-z", "-M", *scope, cwd=root)
+    # Named files count even when ignored; a named directory leaves ignored files out.
+    others = git("ls-files", "--others", "--exclude-standard", "-z", cwd=root)
+    index = git("rev-parse", "--path-format=absolute", "--git-path", "index")
+    objects = git("rev-parse", "--path-format=absolute", "--git-path", "objects")
+    empty = (git("hash-object", "-t", "tree", "--stdin") or "").strip()
+    if None in (others, index, objects):
+        return unknown
+    new = {p for p in wanted if (root / p).is_symlink() or (root / p).is_file()}
+    for path in filter(None, others.split("\0")):
+        if wanted & within(path.rstrip("/")):
+            if path.endswith("/"):  # another repository inside this one
+                return unknown
+            new.add(path)
+
+    def sizes(*scope: str) -> list[tuple[set[str], int | None]] | None:
+        """Each change's paths and lines: a rename has two paths and counts only its
+        edits, a submodule has None because git does not count its lines."""
+        out = git("diff", "--raw", "--numstat", "-z", "-M", "--ignore-submodules=none", *scope, cwd=root)
         if out is None:
             return None
-        found, fields = [], iter(out.split("\0"))
+        found, submodules, fields = [], set(), iter(out.split("\0"))
         for field in fields:
-            if not field:
-                continue
-            added, removed, path = field.split("\t", 2)
-            paths = [path] if path else [next(fields), next(fields)]
-            if whole or any(map(listed, paths)):
-                found.append(sum(int(n) for n in (added, removed) if n.isdigit()))
+            if field.startswith(":"):
+                paths = {next(fields) for _ in range(2 if field.split()[-1][0] in "RC" else 1)}
+                if "160000" in field[1:].split()[:2]:
+                    submodules |= paths
+            elif field:
+                added, removed, path = field.split("\t", 2)
+                paths = {path} if path else {next(fields), next(fields)}
+                lines = sum(int(n) for n in (added, removed) if n.isdigit())
+                found.append((paths, None if paths & submodules else lines))
         return found
 
-    empty = (git("hash-object", "-t", "tree", "--stdin") or "").strip()
-    has_head = git("rev-parse", "--verify", "-q", "HEAD") is not None
-    uncommitted = sizes("HEAD" if has_head else empty)
-    if uncommitted is None:
-        return {"lines_changed": None}
-    for name in (git("ls-files", "--others", "-z", "--", *sorted(wanted), cwd=root) or "").split("\0"):
-        if name:
-            try:
-                data = (root / name).read_bytes()
-            except OSError:
-                return {"lines_changed": None}
-            uncommitted.append(data.count(b"\n") + (not data.endswith(b"\n") and bool(data)))
-    if diff_range:
-        committed = sizes(resolved_range or diff_range, whole=True)
-    elif resolved_range:
-        committed = sizes(resolved_range)
-    else:  # a repository's first commit has no parent to compare with
-        committed = sizes(empty, "HEAD") if has_head and not uncommitted else []
-    changes = None if committed is None else committed + uncommitted
-    return {"lines_changed": sum(changes) if changes else None}
+    # Measure through copies, so neither the index nor the objects here are written.
+    with tempfile.TemporaryDirectory(prefix="bl-size-") as tmp:
+        copy, listing, store = Path(tmp, "index"), Path(tmp, "new"), Path(tmp, "objects")
+        store.mkdir()
+        try:
+            if Path(index.rstrip("\n")).is_file():
+                # Keeping its time makes git recheck files written just before it.
+                shutil.copy2(index.rstrip("\n"), copy)
+            listing.write_bytes(b"\0".join(map(os.fsencode, sorted(new))))
+        except OSError:
+            return unknown
+        env.update(GIT_INDEX_FILE=str(copy), GIT_OBJECT_DIRECTORY=str(store),
+                   GIT_ALTERNATE_OBJECT_DIRECTORIES=os.pathsep.join(filter(None, (
+                       json.dumps(objects.rstrip("\n"), ensure_ascii=False), env.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")))))
+        if new and git("add", "-N", "-f", f"--pathspec-from-file={listing}",
+                       "--pathspec-file-nul", cwd=root) is None:
+            return unknown
+        has_head = git("rev-parse", "--verify", "-q", "HEAD") is not None
+        # Strict, because git cannot see a new file nobody named and may pair the wrong two.
+        uncommitted = sizes("-M90%", "HEAD" if has_head else empty)
+        committed: list[tuple[set[str], int | None]] | None = []
+        if diff_range or resolved_range:
+            committed = sizes(resolved_range or diff_range)
+        elif has_head and git("rev-parse", "--is-shallow-repository") == "false\n":
+            committed = sizes(empty, "HEAD")  # the first commit has no parent
+    if uncommitted is None or committed is None:
+        return unknown
+
+    # A file moved since the commit is the same file, under either name.
+    moves = [paths for paths, _ in committed + uncommitted if len(paths) == 2]
+    while moved := {p for paths in moves if any(wanted & within(p) for p in paths)
+                    for p in paths} - wanted:
+        wanted |= moved
+    counted = [c for c in uncommitted if any(wanted & within(p) for p in c[0])]
+    counted += [c for c in committed if diff_range or any(wanted & within(p) for p in c[0])]
+    lines = [n for _, n in counted]
+    reached = set().union(*(within(p) for paths, _ in counted for p in paths))
+    if not counted or None in lines or not all(paths & reached for paths in names):
+        return unknown
+    return {"lines_changed": sum(lines)}
 
 
 def _append_auditor_verdict(
@@ -322,6 +369,8 @@ def run_bounded_closeout(
     resolved_range, git_files = _git_changed_files(workdir, diff_range)
     files = list(files_touched) if files_touched is not None else git_files
     size = _size_context(workdir, diff_range, resolved_range, files)
+    # Records are UTF-8; a name that is not is stored with its odd bytes escaped.
+    files = [os.fsencode(f).decode("utf-8", "backslashreplace") for f in files]
     checks = [c for c in (check_commands or []) if c.strip()]
 
     check_results: list[dict[str, Any]] = []
@@ -437,7 +486,7 @@ def run_bounded_closeout(
             str(harness_file),
         ]
         if safe_csv_files:
-            argv.extend(["--files-touched", ",".join(safe_csv_files)])
+            argv.append("--files-touched=" + ",".join(safe_csv_files))
         if resolved_range:
             argv.extend(["--diff-range", resolved_range])
         if checks:
@@ -525,7 +574,8 @@ def _try_native_closeout(argv: list[str]) -> int | None:
         proc = subprocess.run([str(bl_bin), "closeout", *argv], env=env, check=False)
     except OSError:
         return None
-    return None if proc.returncode in {75, 126, 127} else proc.returncode
+    # 101 is a Rust panic, such as an argument that is not UTF-8.
+    return None if proc.returncode in {75, 101, 126, 127} else proc.returncode
 
 
 def main(argv: list[str] | None = None) -> int:
