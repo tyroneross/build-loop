@@ -296,6 +296,91 @@ fn has_security_reviewer_entry_for_run(jd_path: &Path, run_id: &str) -> bool {
     })
 }
 
+/// Why this run's history or risk details need the Python writer, which alone
+/// holds the rules for stored verdicts and stakes. Keys: `judgment_gate.STAKES_KEYS`.
+fn python_owned_reason(bl_dir: &Path, run_id: &str) -> Option<&'static str> {
+    const STAKES_KEYS: [&str; 5] =
+        ["triggers", "stakes", "synthesisDensity", "dispatch_tier", "riskSurfaceChange"];
+    let read = |name: &str| -> Result<Value, ()> {
+        match fs::read_to_string(bl_dir.join(name)) {
+            Ok(raw) => serde_json::from_str(&raw).map_err(|_| ()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
+            Err(_) => Err(()),
+        }
+    };
+    let (Ok(state), Ok(judges)) = (read("state.json"), read("judge-decisions.json")) else {
+        return Some("unreadable state.json or judge-decisions.json");
+    };
+    if !(state.is_null() || state.is_object()) || !(judges.is_null() || judges.is_array()) {
+        return Some("state.json or judge-decisions.json has an older layout");
+    }
+    let is_this_run = |v: &Value| v.get("run_id").and_then(Value::as_str) == Some(run_id);
+    if [&state["runs"], &judges]
+        .iter()
+        .any(|list| list.as_array().is_some_and(|a| a.iter().any(is_this_run)))
+    {
+        return Some("this run already has a record or a verdict");
+    }
+    [&state, &state["execution"]]
+        .iter()
+        .any(|src| {
+            STAKES_KEYS.iter().any(|k| {
+                let v = &src[*k];
+                !v.is_null() && !v.as_object().is_some_and(serde_json::Map::is_empty)
+            })
+        })
+        .then_some("state.json carries risk details for the run")
+}
+
+/// Lines this run changed, for the plain case only: every listed file has a
+/// tracked change, named from the repository root. `Ok(None)` outside git. Any
+/// other case goes to `_size_context` in scripts/bounded_closeout.py.
+fn changed_lines(
+    workdir: &Path,
+    explicit_range: bool,
+    resolved_range: Option<&str>,
+    files: &[String],
+) -> Result<Option<i64>, CloseoutError> {
+    let delegate =
+        || CloseoutError::NeedsReconciliation("change size needs the Python measurement".into());
+    let git = |args: &[&str]| -> Option<String> {
+        let out = Command::new("git").arg("-C").arg(workdir).args(args).output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let Some(prefix) = git(&["rev-parse", "--show-prefix"]) else {
+        return Ok(None);
+    };
+    if files.is_empty() && !explicit_range {
+        return Ok(None);
+    }
+    let (true, Some(range)) = (prefix.trim().is_empty(), resolved_range) else {
+        return Err(delegate());
+    };
+    let mut total = 0;
+    let mut seen = std::collections::BTreeSet::new();
+    for (scope, whole) in [(range, explicit_range), ("HEAD", false)] {
+        let numstat =
+            git(&["diff", "--numstat", "-z", "--no-renames", scope]).ok_or_else(delegate)?;
+        for row in numstat.split('\0').filter(|r| !r.is_empty()) {
+            let mut cols = row.splitn(3, '\t');
+            let (added, removed, path) = (cols.next(), cols.next(), cols.next().unwrap_or(""));
+            if whole || files.iter().any(|f| f == path) {
+                seen.insert(path.to_string());
+                total += [added, removed]
+                    .iter()
+                    .filter_map(|n| n.and_then(|n| n.parse::<i64>().ok()))
+                    .sum::<i64>();
+            }
+        }
+    }
+    if files.is_empty() || !files.iter().all(|f| seen.contains(f)) {
+        return Err(delegate());
+    }
+    Ok(Some(total))
+}
+
 fn oldest_cleared_run_key(cmap: &serde_json::Map<String, Value>, keep_key: &str) -> Option<String> {
     cmap.iter()
         .filter(|(k, _)| k.as_str() != keep_key)
@@ -359,6 +444,10 @@ pub fn execute_closeout(req: CloseoutRequest) -> Result<CloseoutReceipt, Closeou
         ));
     }
 
+    if let Some(reason) = python_owned_reason(&bl_dir, &run_id) {
+        return Err(CloseoutError::NeedsReconciliation(reason.to_string()));
+    }
+
     let (resolved_range, git_files) = discover_git_changes(&workdir, req.diff_range.as_deref());
     let files = req.explicit_files.unwrap_or(git_files);
     let checks: Vec<String> = req
@@ -373,7 +462,13 @@ pub fn execute_closeout(req: CloseoutRequest) -> Result<CloseoutReceipt, Closeou
         ));
     }
 
-    let profile = trigger::build_profile(&json!({"structure": req.structure}), &files);
+    let explicit_range = req.diff_range.as_deref().is_some_and(|r| !r.trim().is_empty());
+    let lines = changed_lines(&workdir, explicit_range, resolved_range.as_deref(), &files)?;
+    let mut context = json!({"structure": req.structure});
+    if let Some(n) = lines {
+        context["lines_changed"] = Value::from(n);
+    }
+    let profile = trigger::build_profile(&context, &files);
     let needs_auditor = req.structure == "fixed-chain" || profile.independent_review_required;
 
     if let Some(ref raw_v) = req.auditor_verdict {
@@ -515,6 +610,9 @@ pub fn execute_closeout(req: CloseoutRequest) -> Result<CloseoutReceipt, Closeou
         "checks_executed": checks_executed,
         "checks_passed": checks_passed,
     });
+    if let Some(n) = lines {
+        harness_obj["lines_changed"] = Value::from(n);
+    }
     if !check_results.is_empty() {
         harness_obj["executed_checks"] =
             serde_json::to_value(&check_results).unwrap_or(Value::Null);

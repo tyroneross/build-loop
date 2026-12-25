@@ -331,7 +331,8 @@ def governing_auditor_verdict(run_id: str, *sources: object) -> dict | None:
     """The auditor verdict that decides this run: the latest rendered one.
 
     `sources` are judge_decisions lists, oldest first. Each usually restates the
-    one before it, so an entry already seen is a copy, not a newer verdict.
+    one before it, so an entry already seen is a copy, not a newer verdict. An
+    entry without a run_id is this run's.
     Self-review (the commit hook, or an id labelled inline) only governs when no
     dispatched auditor returned: the running session cannot overrule a rejection
     of its own work.
@@ -340,6 +341,8 @@ def governing_auditor_verdict(run_id: str, *sources: object) -> dict | None:
     for decisions in sources:
         unmatched = list(history)
         for item in decisions if isinstance(decisions, list) else []:
+            if isinstance(item, dict) and not item.get("run_id"):
+                item = {**item, "run_id": run_id}
             if item in unmatched:
                 unmatched.remove(item)
             else:

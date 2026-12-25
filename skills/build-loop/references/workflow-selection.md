@@ -237,7 +237,11 @@ receipt in one step with
 `"$PLUGIN_ROOT/bin/native/bl" closeout --workdir "$PWD" --structure <direct|fixed-chain> --goal "<goal>" --reason "<why>" --check-cmd "<cmd>" --execute-checks [--auditor-verdict yay] --json`
 (or `python3 scripts/bounded_closeout.py ...`, which wraps it and falls back to
 `python3 -m scripts.write_run_entry` `--harness-json <file>`, `review_trigger`,
-`owed_verification`, and `run_close_lint`). Direct work may use a short readback when no
+`owed_verification`, and `run_close_lint`). Direct work that changes 20 or more lines,
+more than one file, or a flagged risk surface needs an independent review: pass its
+verdict with `--auditor-verdict`, or the run is recorded as partial. Pass `--diff-range`
+when the work spans several commits; without it only the last commit and uncommitted
+edits are measured. Direct work may use a short readback when no
 `.build-loop/` record exists. Do not promote the record into curated memory.
 
 Progress belongs in the run/context record, not automatically in host memory. Save it

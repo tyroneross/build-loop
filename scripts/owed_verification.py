@@ -928,14 +928,15 @@ def owed_reason_for_record(
             if harness.get("review_profile") == "skip" and not strict:
                 try:
                     import review_trigger  # noqa: WPS433
+                    from judgment_gate import stakes_reasons  # noqa: WPS433
 
                     rechecked = review_trigger.build_profile(
-                        {"structure": "direct"},
+                        {k: harness[k] for k in ("structure", "lines_changed") if k in harness},
                         [str(p) for p in record.get("filesTouched", []) if isinstance(p, str)],
                     )
                     if rechecked.get("execution_profile") == "skip" and not rechecked.get(
                         "independent_review_required"
-                    ):
+                    ) and not stakes_reasons(record):
                         return None
                 except Exception:  # noqa: BLE001
                     pass

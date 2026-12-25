@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "bounded_closeout.py"
 sys.path.insert(0, str(HERE))
+import bounded_closeout  # noqa: E402
 from bounded_closeout import run_bounded_closeout  # noqa: E402
 
 
@@ -165,6 +167,7 @@ class BoundedCloseoutTests(unittest.TestCase):
             )
             self.assertEqual(r1["lint_status"], "review_owed")
             # Second independent direct run must NOT clobber run_owed_1's owed manifest.
+            (root / "src/formatting.py").write_text("f = 1\n", encoding="utf-8")
             r2 = run_bounded_closeout(
                 workdir=root,
                 run_id="run_clean_2",
@@ -207,6 +210,138 @@ class BoundedCloseoutTests(unittest.TestCase):
                 auditor_verdict="suggest_correction",
             )
             self.assertEqual(r["outcome"], "partial")
+
+    def _close_both_ways(self, *extra, src="x = 3\n", untracked=None, state=None,
+                         first=None, commit=True):
+        """Close the same change with each writer; both must store the same result."""
+        bl = next((p for p in (HERE.parent / "target/debug/bl", HERE.parent / "bin/native/bl")
+                   if p.is_file()), None)
+        writers = {"python": [sys.executable, str(SCRIPT)]}
+        if bl:
+            writers["native"] = [str(bl), "closeout"]
+        rows = {}
+        for name, command in writers.items():
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                _init_repo(root)
+                (root / "src/a.py").write_text(src, encoding="utf-8")
+                target = "src/a.py"
+                if untracked:
+                    target = "src/new.py"
+                    (root / target).write_text(untracked, encoding="utf-8")
+                if commit:
+                    subprocess.run(["git", "-C", td, "-c", "user.name=T", "-c",
+                                    "user.email=t@example.com", "commit", "-qam", "c"], check=True)
+                (root / ".build-loop").mkdir()
+                state_path = root / ".build-loop/state.json"
+                if state:
+                    state_path.write_text(json.dumps(state), encoding="utf-8")
+                base = [*command, "--workdir", td, "--structure", "direct", "--goal", "g",
+                        "--reason", "r", "--run-id", "r1", "--file", target,
+                        "--check-cmd", "true", "--execute-checks"]
+                env = {**os.environ, "BUILD_LOOP_NATIVE_HOOKS": "off"}
+                for args in ([first] if first else []) + [list(extra)]:
+                    subprocess.run([*base, *args], env=env, capture_output=True, check=False)
+                row = json.loads(state_path.read_text(encoding="utf-8"))["runs"][-1]
+                rows[name] = (row["outcome"], row["harness"]["review_profile"])
+        self.assertEqual(len(set(rows.values())), 1, rows)
+        return rows["python"]
+
+    def test_direct_close_judges_size_in_both_writers(self) -> None:
+        big = "".join(f"y{i} = {i}\n" for i in range(60))
+        self.assertEqual(self._close_both_ways(), ("pass", "skip"))
+        self.assertEqual(self._close_both_ways(src=big), ("partial", "standard"))
+        self.assertEqual(self._close_both_ways("--auditor-verdict", "yay", src=big),
+                         ("pass", "standard"))
+        self.assertEqual(self._close_both_ways(src=big, commit=False), ("partial", "standard"))
+        self.assertEqual(self._close_both_ways(untracked=big), ("partial", "standard"))
+        self.assertEqual(self._close_both_ways(src=big, untracked="z = 1\n"), ("pass", "skip"),
+                         "an unrelated last commit is not this run's size")
+        self.assertEqual(self._close_both_ways("--diff-range", "HEAD~1..HEAD", src=big),
+                         ("partial", "standard"))
+
+    def test_size_is_measured_or_reported_unknown(self) -> None:
+        big = "".join(f"y{i} = {i}\n" for i in range(60))
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-C", str(root), "-c", "user.name=T", "-c",
+                                   "user.email=t@example.com", *args],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+
+        def size(files, rng=None, at="."):
+            return bounded_closeout._size_context(root / at, rng, *(
+                (rng,) if rng else bounded_closeout._git_changed_files(root / at, None)[:1]), files)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self.assertEqual(size(["a.py"]), {}, "outside git")
+            git("init", "-q")
+            (root / "src").mkdir()
+            (root / "src/a.py").write_text(big, encoding="utf-8")
+            self.assertEqual(size(["src/a.py"]), {"lines_changed": 60}, "no commit yet")
+            git("add", "."), git("commit", "-qm", "first")
+            self.assertEqual(size(["src/a.py"]), {"lines_changed": 60}, "first commit")
+            (root / "src/caf\u00e9.py").write_text(big, encoding="utf-8")
+            git("add", "."), git("commit", "-qm", "second")
+            names = bounded_closeout._git_changed_files(root, None)[1]
+            self.assertEqual(names, ["src/caf\u00e9.py"])
+            for at, files in ((".", names), ("src", names), ("src", ["caf\u00e9.py"]),
+                              (".", [str(root / names[0])]), (".", ["src"])):
+                with self.subTest(at=at, files=files):
+                    self.assertEqual(size(files, at=at), {"lines_changed": 60})
+            for files, rng in ((["src/typo.py"], None), (["src/a.py"], None),
+                               (names, "HEAD..HEAD"), (names, "nope..HEAD")):
+                with self.subTest(files=files, rng=rng):
+                    self.assertEqual(size(files, rng), {"lines_changed": None})
+            git("mv", "src/a.py", "src/b.py"), git("commit", "-qm", "rename")
+            self.assertEqual(size(["src/b.py"]), {"lines_changed": 0}, "a pure rename")
+            (root / "src/b.py").write_text("", encoding="utf-8")
+            self.assertEqual(size(["src/b.py"], "HEAD~1..HEAD"), {"lines_changed": 60},
+                             "uncommitted edits count beside a range")
+
+    def test_close_does_not_wait_for_the_callers_stdin(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _init_repo(Path(td))
+            proc = subprocess.Popen(
+                [sys.executable, str(SCRIPT), "--workdir", td, "--structure", "direct",
+                 "--goal", "g", "--reason", "r", "--file", "src/a.py"],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                env={**os.environ, "BUILD_LOOP_NATIVE_HOOKS": "off"})
+            try:
+                self.assertEqual(proc.wait(timeout=30), 0)
+            finally:
+                proc.kill()
+                proc.stdin.close()
+                proc.wait()
+
+    def test_unknown_size_is_not_passed_by_either_writer(self) -> None:
+        self.assertEqual(self._close_both_ways("--file", "src/typo.py",
+                                               "--diff-range", "HEAD..HEAD"), ("partial", "high"))
+
+    def test_recording_a_verdict_keeps_earlier_ones(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / ".build-loop/judge-decisions.json"
+            path.parent.mkdir()
+            old = {"judge_id": "independent-auditor", "run_id": "other", "verdict": "nay"}
+            path.write_text(json.dumps({"decisions": [old]}), encoding="utf-8")
+            add = dict(run_id="r1", diff_range=None, verdict="yay")
+            bounded_closeout._append_auditor_verdict(Path(td), **add)
+            self.assertEqual(json.loads(path.read_text())["decisions"][0], old)
+            path.write_text("{broken", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                bounded_closeout._append_auditor_verdict(Path(td), **add)
+            self.assertEqual(path.read_text(), "{broken")
+
+    def test_direct_close_keeps_rejections_and_risk_in_both_writers(self) -> None:
+        nay = ["--auditor-verdict", "nay"]
+        self.assertEqual(self._close_both_ways(first=nay)[0], "fail")
+        self.assertEqual(self._close_both_ways("--auditor-verdict", "yay", first=nay)[0], "pass")
+        for stakes in ({"stakes": "high"}, {"synthesisDensity": {"count": 8}},
+                       {"dispatch_tier": "frontier"}):
+            with self.subTest(stakes=stakes):
+                self.assertEqual(self._close_both_ways(state=stakes)[0], "partial")
+        risky = {"triggers": {"riskSurfaceChange": True}}
+        self.assertEqual(self._close_both_ways(state=risky), ("partial", "high"))
 
     def test_native_rust_closeout_satisfies_run_close_lint_including_require_learn(self) -> None:
         bl_bin = HERE.parent / "bin" / "native" / "bl"

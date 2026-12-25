@@ -932,6 +932,10 @@ class AuditorVerdictAndStakesTests(unittest.TestCase):
         self.assertEqual(self._close([yay, nay, yay]).returncode, 0)
         (self.state.parent / "judge-decisions.json").write_text(json.dumps([nay]))
         self.assertEqual(self._close([yay, nay, yay]).returncode, 0)
+        (self.state.parent / "judge-decisions.json").write_text(
+            json.dumps([{**nay, "run_id": "run_t"}]))
+        self.assertEqual(self._close([yay, nay, yay]).returncode, 0,
+                         "a copy that names the run is still a copy")
 
     def test_recorded_risk_is_not_downgraded(self) -> None:
         self.state.write_text(json.dumps({"triggers": {"riskSurfaceChange": True}}))

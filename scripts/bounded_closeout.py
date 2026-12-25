@@ -33,6 +33,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 from atomic_io import LockedFile  # type: ignore  # noqa: E402
+import judgment_gate  # type: ignore  # noqa: E402
 import owed_verification  # type: ignore  # noqa: E402
 import review_trigger  # type: ignore  # noqa: E402
 import run_close_lint  # type: ignore  # noqa: E402
@@ -112,13 +113,13 @@ def _git_changed_files(workdir: Path, diff_range: str | None) -> tuple[str | Non
             resolved_range = f"{probe.stdout.strip()}..{head.stdout.strip()}"
     if resolved_range:
         diff = subprocess.run(
-            ["git", "-C", str(workdir), "diff", "--name-only", resolved_range],
+            ["git", "-C", str(workdir), "diff", "--name-only", "-z", resolved_range],
             capture_output=True,
             text=True,
             check=False,
         )
         if diff.returncode == 0:
-            files = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
+            files = [name for name in diff.stdout.split("\0") if name]
             return resolved_range, files
     status = subprocess.run(
         ["git", "-C", str(workdir), "status", "--porcelain"],
@@ -130,6 +131,77 @@ def _git_changed_files(workdir: Path, diff_range: str | None) -> tuple[str | Non
         files = [line[3:].strip() for line in status.stdout.splitlines() if len(line) > 3]
         return None, [f for f in files if f]
     return None, []
+
+
+def _size_context(workdir: Path, diff_range: str | None, resolved_range: str | None,
+                  files: list[str]) -> dict[str, int | None]:
+    """`{"lines_changed": n}` for the review profile.
+
+    n is None when git shows no change to what the caller named (a mistyped file,
+    a wrong range): the profile treats unknown size as high risk. Empty when there
+    is nothing to measure or no git. An explicit range is measured whole; without
+    one, only the listed files count, so an unrelated last commit does not.
+    Uncommitted edits to the listed files count either way.
+    """
+    if not files and not diff_range:
+        return {}
+
+    def git(*args: str, cwd: Path = workdir) -> str | None:
+        out = subprocess.run(["git", "-C", str(cwd), "--literal-pathspecs", *args],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="surrogateescape", check=False)
+        return out.stdout if out.returncode == 0 else None
+
+    top = git("rev-parse", "--show-toplevel")
+    if top is None:
+        return {}
+    root = Path(top.rstrip("\n"))
+    # A caller below the root may name files from either place.
+    prefix = os.path.relpath(workdir.resolve(), root.resolve())
+    wanted = set()
+    for name in files:
+        if os.path.isabs(name):
+            wanted.add(os.path.relpath(os.path.realpath(name), root.resolve()))
+        else:
+            wanted |= {os.path.normpath(name), os.path.normpath(os.path.join(prefix, name))}
+
+    def listed(path: str) -> bool:
+        return any(w == "." or path == w or path.startswith(w + "/") for w in wanted)
+
+    def sizes(*scope: str, whole: bool = False) -> list[int] | None:
+        """Lines per changed file, a rename counting only its edits."""
+        out = git("diff", "--numstat", "-z", "-M", *scope, cwd=root)
+        if out is None:
+            return None
+        found, fields = [], iter(out.split("\0"))
+        for field in fields:
+            if not field:
+                continue
+            added, removed, path = field.split("\t", 2)
+            paths = [path] if path else [next(fields), next(fields)]
+            if whole or any(map(listed, paths)):
+                found.append(sum(int(n) for n in (added, removed) if n.isdigit()))
+        return found
+
+    empty = (git("hash-object", "-t", "tree", "--stdin") or "").strip()
+    has_head = git("rev-parse", "--verify", "-q", "HEAD") is not None
+    uncommitted = sizes("HEAD" if has_head else empty)
+    if uncommitted is None:
+        return {"lines_changed": None}
+    for name in (git("ls-files", "--others", "-z", "--", *sorted(wanted), cwd=root) or "").split("\0"):
+        if name:
+            try:
+                data = (root / name).read_bytes()
+            except OSError:
+                return {"lines_changed": None}
+            uncommitted.append(data.count(b"\n") + (not data.endswith(b"\n") and bool(data)))
+    if diff_range:
+        committed = sizes(resolved_range or diff_range, whole=True)
+    elif resolved_range:
+        committed = sizes(resolved_range)
+    else:  # a repository's first commit has no parent to compare with
+        committed = sizes(empty, "HEAD") if has_head and not uncommitted else []
+    changes = None if committed is None else committed + uncommitted
+    return {"lines_changed": sum(changes) if changes else None}
 
 
 def _append_auditor_verdict(
@@ -151,16 +223,18 @@ def _append_auditor_verdict(
     if diff_range:
         entry["diff_range"] = diff_range
     with LockedFile(jd_path):
-        existing: list[dict[str, Any]] = []
+        existing: list[Any] = []
+        wrapper: dict[str, Any] | None = None
         if jd_path.is_file():
-            try:
-                loaded = json.loads(jd_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, list):
-                    existing = [item for item in loaded if isinstance(item, dict)]
-            except (OSError, json.JSONDecodeError):
-                existing = []
+            loaded = json.loads(jd_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                wrapper, loaded = loaded, loaded.get("decisions")
+            if not isinstance(loaded, list):
+                raise ValueError(f"{jd_path} has no list of decisions; not overwriting it")
+            existing = loaded
         existing.append(entry)
-        _atomic_fsync_write_json(jd_path, existing)
+        _atomic_fsync_write_json(
+            jd_path, existing if wrapper is None else {**wrapper, "decisions": existing})
     return entry
 
 
@@ -247,6 +321,7 @@ def run_bounded_closeout(
         raise ValueError("invalid run_id: expected 1..=128 [A-Za-z0-9._:-], leading alphanumeric, not hook_*")
     resolved_range, git_files = _git_changed_files(workdir, diff_range)
     files = list(files_touched) if files_touched is not None else git_files
+    size = _size_context(workdir, diff_range, resolved_range, files)
     checks = [c for c in (check_commands or []) if c.strip()]
 
     check_results: list[dict[str, Any]] = []
@@ -266,8 +341,21 @@ def run_bounded_closeout(
                 checks_failed = True
             check_results.append({"command": cmd, "returncode": proc.returncode, "passed": passed})
 
-    profile = review_trigger.build_profile({"structure": structure}, files)
-    needs_auditor = structure == "fixed-chain" or bool(profile["independent_review_required"])
+    try:
+        state = json.loads((workdir / ".build-loop" / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    state = state if isinstance(state, dict) else {}
+    stakes = judgment_gate.run_stakes(state, effective_run_id)
+    profile = review_trigger.build_profile({**stakes, "structure": structure, **size}, files)
+    runs = state.get("runs")
+    stored = [r for r in (runs if isinstance(runs, list) else [])
+              if isinstance(r, dict) and r.get("run_id") == effective_run_id]
+    needs_auditor = (
+        structure == "fixed-chain"
+        or bool(profile["independent_review_required"])
+        or any(judgment_gate.stakes_reasons(row) for row in (stakes, *stored))
+    )
 
     canonical_verdict = _normalize_auditor_verdict(auditor_verdict)
     judge_entries: list[dict[str, Any]] = []
@@ -318,6 +406,7 @@ def run_bounded_closeout(
         "checks_executed": checks_executed,
         "checks_passed": checks_passed,
     }
+    harness_obj.update(size)
     if check_results:
         harness_obj["executed_checks"] = check_results
 
