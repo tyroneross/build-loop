@@ -500,7 +500,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/write_run_entry/__main__.py" \
 
 Omit an empty section, except `## Findings disposition` and `## Judge decisions`, whose empty forms are stated above.
 
-**Flagged issues are dispositioned, never just listed** (`references/keep-going-policy.md` §"Flagged-issue default route"). Inside the authorized goal, in any repository → repaired and verified, with the commit. Build Loop's own repository → fixed, with the commit. Any other repository → `python3 scripts/file_to_operations_center.py --repo <repo> --title <..> --urgency <..> --json`, citing the task id, or the intake blocker in `## Blocked`. Production-class or ambiguous → `## Held` or `## Blocked`. Scope bounds what a run fixes, never what it records.
+**Flagged issues are dispositioned, never just listed** (`references/keep-going-policy.md` §"Flagged-issue default route"). Inside the authorized goal, in any repository → repaired and verified, with the commit. Build Loop's own repository → fixed, with the commit. Any other repository → `python3 scripts/file_to_operations_center.py --repo <repo> --title <..> --spec "<what is wrong, where, fix hint>" --urgency <..> --json`, citing the task id, or the intake blocker in `## Blocked`. Production-class or ambiguous → `## Held` or `## Blocked`. Scope bounds what a run fixes, never what it records.
 
 Research citation gate: before emitting, read
 `.build-loop/state.json.researchGate`. When `blocks_final_claims: true`, every
@@ -602,13 +602,13 @@ No new timer, model/API call, approval gate or blocking run-close step is added.
 
 ### Run-close assertion
 
-MANDATORY every Phase 4G. Right after `write_run_entry`, run the check without `--require-learn`; after Phase 6 completes, run it in full:
+MANDATORY every Phase 4G. Right after `write_run_entry`, run this check. After Phase 6 completes, run it again with `--require-learn` added:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/run_close_lint.py" \
-  --workdir "$PWD" --run-id "<run_id>" --require-orchestrator --require-learn --json
+  --workdir "$PWD" --run-id "<run_id>" --require-orchestrator --json
 ```
 
-Exit 0 (`recorded`) → proceed. Exit 1 → the report waits: `missing`, `floor_only` (only a hook-written record) and `no_state` are run-record failures; `learn_missing` means the Learn runner, receipt, state summary or attestations are incomplete; `review_owed` means a review debt is open; `acceptance_incomplete` means selected checks lack passing receipts; `decision_update_missing` means a required decision record was not written. Run the printed `remediation`, then re-run.
+Exit 0 (`recorded`) → proceed. Exit 1 → the report waits: `missing`, `floor_only` (only a hook-written record) and `no_state` are run-record failures; `learn_missing` means the Learn runner, receipt, state summary or attestations are incomplete; `review_owed` means a review debt is open; `acceptance_incomplete` means selected checks lack passing receipts; `decision_update_missing` means a required decision record was not written. Run the printed `remediation`, then re-run. One exception: when `review_owed` is the only failure and this run cannot dispatch the reviewer, send the report as `partial` with `## PARENT MUST DISPATCH`; the run stays open until the parent settles the debt.
 
 This reads durable state because rules inside the writer cannot catch **non-invocation**: six dispatched orchestrators once returned good reports and wrote no run record. The dispatching parent runs the matching check (`references/verify-dispatch.md` §7), which catches a run that never reached this step.
