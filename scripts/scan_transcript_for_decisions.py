@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -931,19 +932,22 @@ def write_activity(workdir: Path, item: dict) -> tuple[bool, str]:
     return True, str(path)
 
 
-# A closing report restated as "The report describes ..." is a description of the
-# session, not a reusable fact. 142 of these were filed as lessons between
-# 2026-10-01 and 2026-12-24; they belong in the activity lane.
+# A closing report restated as "The report describes a verified behavior ..." says
+# what the report was, not what was learned. 142 such titles were filed as lessons
+# between 2026-10-01 and 2026-12-24. A restatement that goes on to give the fact
+# after a colon ("The report states a verified fact: hooks time out in seconds")
+# still carries it, so only the bare form goes to the activity lane, which recall
+# never searches.
 _REPORT_STATEMENT_RE = re.compile(
-    r"^\s*(?:the|this)\s+(?:report|summary|response|message)\s+"
-    r"(?:describes|states|outlines|explains|summari[sz]es|confirms)\b",
+    r"^\s*(?:the|this)\s+report\s+(?:describes|states|outlines|explains|summari[sz]es)\b",
     re.IGNORECASE,
 )
 
 
 def is_report_statement(text: str) -> bool:
     """True when a captured lesson only describes what a report said."""
-    return bool(_REPORT_STATEMENT_RE.match(text or ""))
+    text = text or ""
+    return bool(_REPORT_STATEMENT_RE.match(text)) and ":" not in text
 
 
 def lesson_slug(text: str) -> str:
@@ -951,23 +955,41 @@ def lesson_slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60].strip("-") or "lesson"
 
 
-def find_existing_lesson(workdir: Path, slug: str) -> Path | None:
-    """Return a lesson already filed under this slug, in any project or the shared lane.
+def _same_sentence(path: Path, text: str) -> bool:
+    """True when the lesson filed at `path` opens with this sentence."""
+    try:
+        body = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if body.startswith("---\n"):
+        body = body[4:].partition("\n---\n")[2]
+    first = body.strip().split("\n\n", 1)[0]
+    return " ".join(first.lower().split()) == " ".join(text.lower().split())
+
+
+def find_existing_lesson(workdir: Path, slug: str, text: str) -> tuple[Path | None, bool]:
+    """Look for this lesson in every project's lessons lane and the shared lane.
+
+    Returns `(path, False)` when the same sentence is already filed, and
+    `(None, True)` when the slug is taken by a different sentence (slugs stop
+    at 60 characters, so lessons that open alike share one).
 
     The lesson name carries the capture date, so the same sentence captured on a
     later day, or from another repository in the same session, used to become a
     new file: 1,211 of the 2,928 lessons filed between 2026-10-01 and 2026-12-24
-    were such copies. The slug without its date is the identity.
+    were such copies.
     """
     try:
         from _paths import memory_store_root  # noqa: PLC0415
         root = memory_store_root(workdir)
     except Exception as exc:  # noqa: BLE001 - hook safety: an unknown store means "new"
         log(f"scan: lesson duplicate check skipped ({exc})")
-        return None
-    suffix = f"-{slug}.md"
+        return None, False
+    date = r"\d{4}-\d{2}-\d{2}"
+    name_re = re.compile(rf"^{date}-(?:lesson-)?(?:{date}-)?{re.escape(slug)}\.md$")
     lanes = [root / "lessons"]
     projects = root / "projects"
+    taken = False
     try:
         if projects.is_dir():
             lanes.extend(sorted(child / "lessons" for child in projects.iterdir()))
@@ -975,12 +997,14 @@ def find_existing_lesson(workdir: Path, slug: str) -> Path | None:
             if not lane.is_dir():
                 continue
             with os.scandir(lane) as entries:
-                for entry in entries:
-                    if entry.name.endswith(suffix):
-                        return Path(entry.path)
+                names = [entry.name for entry in entries if name_re.match(entry.name)]
+            for name in sorted(names):
+                if _same_sentence(lane / name, text):
+                    return lane / name, False
+                taken = True
     except OSError as exc:
         log(f"scan: lesson duplicate check skipped ({exc})")
-    return None
+    return None, taken
 
 
 def lesson_body(text: str, evidence: str, day: str) -> str:
@@ -1002,7 +1026,13 @@ def write_lesson(workdir: Path, item: dict) -> tuple[bool, str]:
     if not text:
         return False, "empty lesson"
     slug = lesson_slug(text)
-    existing = find_existing_lesson(workdir, slug)
+    existing, taken = find_existing_lesson(workdir, slug, text)
+    if existing is None and taken:
+        # Another lesson owns this slug. Give this one its own name so the
+        # writer does not overwrite or merge the two.
+        digest = hashlib.sha1(" ".join(text.lower().split()).encode("utf-8")).hexdigest()[:8]
+        slug = f"{slug[:51].strip('-')}-{digest}"
+        existing, _ = find_existing_lesson(workdir, slug, text)
     if existing is not None:
         log(f"scan: skipped duplicate lesson {slug!r}, already at {existing}")
         return True, f"duplicate of {existing}"
@@ -1031,7 +1061,8 @@ def write_lesson(workdir: Path, item: dict) -> tuple[bool, str]:
 
 def _write_capture_items(workdir: Path, items: list[dict], args: argparse.Namespace) -> int:
     """Route segment-capture items to their lanes. Never raises: this runs in a hook."""
-    counts = {"decision": 0, "lesson": 0, "open_question": 0, "activity": 0, "failed": 0}
+    counts = {"decision": 0, "lesson": 0, "duplicate": 0, "open_question": 0,
+              "activity": 0, "failed": 0}
     for item in items:
         kind = item.get("capture_class")
         try:
@@ -1057,6 +1088,8 @@ def _write_capture_items(workdir: Path, items: list[dict], args: argparse.Namesp
         except Exception as exc:  # noqa: BLE001 - hook safety
             log(f"scan: capture write failed ({kind}): {exc}")
             ok = False
+        if ok and kind == "lesson" and str(detail).startswith("duplicate of "):
+            kind = "duplicate"
         counts[kind if ok and kind in counts else "failed"] += 1
     log("scan: done — " + ", ".join(f"{k}={v}" for k, v in counts.items()))
     return 0

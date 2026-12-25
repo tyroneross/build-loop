@@ -592,9 +592,17 @@ class LessonDuplicateAndReportStatementTests(unittest.TestCase):
     def _file(self, project: str | None, day: str) -> Path:
         lane = (self.root / "projects" / project / "lessons") if project else (self.root / "lessons")
         lane.mkdir(parents=True, exist_ok=True)
-        path = lane / f"{day}-{scan.lesson_slug(self.TEXT)}.md"
-        path.write_text("x", encoding="utf-8")
+        return self._file_text(lane, day, self.TEXT)
+
+    def _file_text(self, lane: Path, day: str, text: str, slug: str | None = None) -> Path:
+        lane.mkdir(parents=True, exist_ok=True)
+        path = lane / f"{day}-lesson-{day}-{slug or scan.lesson_slug(text)}.md"
+        path.write_text(f"---\nname: n\ntype: lesson\n---\n\n{text}\n\nObserved.\n", encoding="utf-8")
         return path
+
+    def _written_name(self, run) -> str:
+        argv = run.call_args.args[0]
+        return argv[argv.index("--name") + 1]
 
     def _ok_run(self):
         return mock.patch.object(
@@ -643,18 +651,60 @@ class LessonDuplicateAndReportStatementTests(unittest.TestCase):
         self.assertEqual(len(filed), 1, filed)
         self.assertTrue(filed[0].read_text().rstrip().endswith("."))
 
+    def test_a_lesson_whose_slug_is_the_tail_of_another_name_is_still_filed(self) -> None:
+        self._file_text(self.root / "lessons", "2026-11-01", "Integration tests fail.")
+        with self._ok_run() as run:
+            scan.write_lesson(self.workdir, {"decision": "Tests fail."})
+        self.assertEqual(run.call_count, 1)
+
+    def test_different_lessons_sharing_a_cut_slug_are_both_filed_under_distinct_names(self) -> None:
+        opening = "The report states a verified fact about how the system behaves: "
+        first, second = opening + "teams use spaces.", opening + "2 of 9 swaps were measured."
+        self.assertEqual(scan.lesson_slug(first), scan.lesson_slug(second))
+        self._file_text(self.root / "projects" / "a" / "lessons", "2026-10-01", first)
+        with self._ok_run() as run:
+            ok, detail = scan.write_lesson(self.workdir, {"decision": second})
+        self.assertTrue(ok)
+        self.assertEqual(run.call_count, 1)
+        name = self._written_name(run)
+        self.assertNotIn(scan.lesson_slug(first) + ".", name + ".")
+        # once filed under its own name, the second sentence is not filed again
+        self._file_text(self.root / "projects" / "b" / "lessons", "2026-10-02", second,
+                        slug=name.split("-", 3)[3])
+        with self._ok_run() as again:
+            ok, detail = scan.write_lesson(self.workdir, {"decision": second})
+        self.assertEqual(again.call_count, 0)
+        self.assertIn("duplicate of", detail)
+
+    def test_a_skipped_duplicate_is_counted_as_duplicate_not_lesson(self) -> None:
+        self._file("groundwork", "2026-12-03")
+        log_path = Path(self._tmp.name) / "scan.log"
+        saved = scan._LOG_FILE_PATH
+        scan._LOG_FILE_PATH = log_path
+        try:
+            scan._write_capture_items(
+                self.workdir, [{"capture_class": "lesson", "decision": self.TEXT}],
+                argparse.Namespace(db=None))
+        finally:
+            scan._LOG_FILE_PATH = saved
+        text = log_path.read_text()
+        self.assertIn("duplicate=1", text)
+        self.assertIn("lesson=0", text)
+
     def test_report_statement_detection(self) -> None:
         for text in (
             "The report describes a verified behavior of the codebase.",
             "The report states a verified fact about how the system behaves.",
             "The report outlines a list of ongoing issues.",
-            "This summary explains the difference between saved and sent.",
+            "This report explains the difference between saved and sent.",
         ):
             self.assertTrue(scan.is_report_statement(text), text)
         for text in (
             self.TEXT,
             "The reporter module drops events when the queue is full.",
             "Report lint flags weak verbs; the report describes nothing.",
+            "The report states a verified fact: hook timeouts are read as seconds.",
+            "The response confirms success even when the write failed, so re-read the row.",
         ):
             self.assertFalse(scan.is_report_statement(text), text)
 
