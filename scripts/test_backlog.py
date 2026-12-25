@@ -1358,8 +1358,35 @@ class TestBucketsPromotionAndReconcile(_Base):
         with self.assertRaises(ValueError) as caught:
             self._reclassify(item["id"], bucket="decision")
         message = str(caught.exception)
-        self.assertIn(f"backlog.py update {item['id']}", message)
-        self.assertIn("--type decision --bucket decision", message)
+        self.assertIn(f"backlog.py update {item['id']} --repo {self.repo} --type decision", message)
+        self.assertNotIn("<", message)
+        fm, _ = bl.read_item(Path(item["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("fix", "planned"))
+
+    def test_type_alone_carries_the_bucket_with_it(self):
+        item = self._new(title="pick a store", typ="fix")
+        result = self._reclassify(item["id"], type="decision")
+        self.assertEqual(result["bucket"], {"from": "planned", "to": "decision"})
+        result = self._reclassify(item["id"], type="debt")
+        self.assertEqual(result["bucket"], {"from": "decision", "to": "planned"})
+        self.assertEqual(result["type"], {"from": "decision", "to": "debt"})
+
+    def test_moving_a_decision_out_by_bucket_alone_names_a_working_command(self):
+        item = self._new(title="choose", typ="decision")
+        with self.assertRaises(ValueError) as caught:
+            self._reclassify(item["id"], bucket="planned")
+        message = str(caught.exception)
+        self.assertIn(f"--repo {self.repo} --type fix --bucket planned", message)
+        self.assertNotIn("this item is type fix", message)
+
+    def test_a_promoted_item_cannot_become_a_decision(self):
+        item = self._new(title="pick a store", typ="fix")
+        queue = self.repo / ".build-loop" / "queue"
+        queue.mkdir(parents=True, exist_ok=True)
+        (queue / f"{item['id']}.md").write_text("receipt", encoding="utf-8")
+        with self.assertRaises(ValueError) as caught:
+            self._reclassify(item["id"], type="decision")
+        self.assertIn("already promoted", str(caught.exception))
         fm, _ = bl.read_item(Path(item["path"]).read_text(encoding="utf-8"))
         self.assertEqual((fm["type"], fm["bucket"]), ("fix", "planned"))
 

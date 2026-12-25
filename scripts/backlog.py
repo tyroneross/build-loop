@@ -1884,19 +1884,26 @@ def cmd_update(args: argparse.Namespace) -> dict[str, Any]:
     next_bucket = bucket if bucket is not None else old_bucket
     next_workstream = workstream if workstream is not None else old_workstream
     # Type and bucket move together for decisions. An item that turns out to be
-    # the owner's call (or stops being one) is reclassified in one command; the
+    # the owner's call (or stops being one) is reclassified in one command; a
     # refusal names that command, because an agent that hits a bare refusal
     # lists the item in prose instead (retro BUIL-BACKLOG-m4rr77bj3k1fqj7m3vn2g).
+    if bucket is None and new_type is not None and (new_type == "decision") != (old_type == "decision"):
+        next_bucket = "decision" if new_type == "decision" else "planned"
+    command = f"backlog.py update {args.id} --repo {repo}"
     if next_bucket == "decision" and next_type != "decision":
         raise ValueError(
             f"bucket decision requires type decision; this item is type {next_type}. "
-            f"Run: backlog.py update {args.id} --repo <repo> --type decision --bucket decision")
+            f"Run: {command} --type decision")
     if next_type == "decision" and next_bucket != "decision":
-        target = next_bucket if bucket is not None else "planned"
+        others = ", ".join(t for t in TYPE_VALUES if t != "decision")
         raise ValueError(
-            f"type decision must stay in bucket decision. To move this item out, give it "
-            f"another type. Run: backlog.py update {args.id} --repo <repo> "
-            f"--type <{'|'.join(t for t in TYPE_VALUES if t != 'decision')}> --bucket {target}")
+            f"a decision item stays in bucket decision. To move it to {next_bucket}, give it "
+            f"another type ({others}), for example: {command} --type fix --bucket {next_bucket}")
+    if next_type == "decision" and old_type != "decision" \
+            and (repo / ".build-loop" / "queue" / f"{args.id}.md").exists():
+        raise ValueError(
+            f"{args.id} is already promoted: .build-loop/queue/{args.id}.md exists, and a "
+            f"decision item cannot sit in the execution queue. Remove that queue file first.")
     changed = (old_status, old_bucket, old_workstream, old_type) != (
         next_status, next_bucket, next_workstream, next_type
     )
