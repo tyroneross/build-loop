@@ -278,13 +278,15 @@ Per-criterion `gate_verdict`:
 
 `rerun` exit 0 = no criterion blocked; exit 1 = at least one blocked. Skip cleanly when goal.md has no `acceptance_probe` block (legacy/opt-in run; `no_probes`). Boundary discipline: the probe's declared `boundary` (`data|api|render|console|visual`) is the boundary the re-run observes — a `console`/`render` criterion is re-checked at that boundary, not via a cheaper `data` proxy. Full contract: `scripts/acceptance_probe.py` module docstring; Phase 1 capture in `phase-1-assess.md` §"Acceptance-probe contract".
 
-**UI intent evidence.** For a UI task with a host-supplied receipt, include this command in the selected acceptance checks. Run it on fresh evidence before marking the corresponding criteria passed.
+**UI intent evidence.** For a selected UI task, use the [approved contract and current probe](ui-intent-contract.md). Obtain the digest from planning and the probe identity from the current candidate's resolver request, independently of the submitted receipt.
 
 ```sh
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/acceptance_probe.py" ui-intent --workdir "$PWD" --evidence "$UI_EVIDENCE" --json
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/acceptance_probe.py" ui-intent --workdir "$PWD" \
+  --contract "$UI_CONTRACT" --contract-sha256 "$UI_CONTRACT_SHA256" \
+  --probe-identity "$UI_PROBE_IDENTITY" --evidence "$UI_EVIDENCE" --json
 ```
 
-The host supplies a `rosslabs.ui-evidence.v1` JSON file with the goal, aggregate status, project-relative input paths and SHA-256 digests, and checks with subject, kind, decision source, required flag, status and expected and actual values. Validate every input against the checkout. Exit 0 with `match` covers only the required observations. Report optional gaps separately. Exit 1 identifies drift and exit 2 means evidence is incomplete, inconsistent or stale. Refresh evidence and repeat the check before claiming acceptance. Keep existing drift advisory during the pilot. Without a selected UI check, continue the ordinary review. Omitting `--evidence` returns `skipped`, which grants no UI acceptance.
+Only `match` grants coverage of the required rows. Report advisory gaps separately. Exit 1 identifies drift and exit 2 means evidence is incomplete, inconsistent or stale. Refresh evidence and repeat before claiming acceptance. Keep historic drift advisory during the pilot. Without a selected UI check, continue the ordinary review. A skipped command grants no UI acceptance.
 
 **Runtime smoke gate (post-tests, pre-LLM-judges)**: after code-based graders pass, invoke `python3 scripts/runtime_smoke.py --changed-files <list> --workdir "$PWD" --json` whenever any changed file matches a runtime-smoke trigger. The script auto-detects a dev-server adapter from the project's manifest (Next.js today; FastAPI, Express, and SSE-consumer adapters are documented future slots). `pass` proceeds; `fail` routes to Iterate using the smoke envelope's `findings` as the rubric; `skipped` (no trigger matched or no adapter for this stack) records `runtime_smoke: skipped (<reason>)` in the Report and proceeds; library-only repos never fail this gate. Adapter exit 2 (runner error) is logged and proceeds with a Report warning. See `references/runtime-smoke-triggers.md` for the full trigger-pattern table and adapter roadmap.
 

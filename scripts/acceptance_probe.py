@@ -505,13 +505,16 @@ def _cmd_rerun(args: argparse.Namespace) -> int:
 
 
 def _cmd_ui_intent(args: argparse.Namespace) -> int:
-    if args.evidence is None:
+    if all(arg is None for arg in (args.evidence, args.contract, args.contract_sha256, args.probe_identity)):
         result = {"verdict": "skipped", "reason": "no UI evidence requested"}
     else:
         try:
             from ui_intent_evidence import review
 
-            result = review(Path(args.workdir), Path(args.evidence))
+            if not (args.contract and args.contract_sha256):
+                raise ValueError("UI acceptance requires a pinned contract, current probe identity and evidence")
+            result = review(Path(args.workdir), Path(args.evidence) if args.evidence else None, Path(args.contract),
+                            args.contract_sha256, args.probe_identity)
         except (ImportError, OSError, ValueError, RuntimeError) as exc:
             result = {"verdict": "unverified", "reason": str(exc)}
     print(json.dumps(result, indent=2) if args.emit_json else
@@ -544,6 +547,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_ui = sub.add_parser("ui-intent", help="Phase 4: check host UI evidence and source digests")
     p_ui.add_argument("--workdir", default=".", help="Project root for evidence inputs")
+    p_ui.add_argument("--contract", help="Approved rosslabs.ui-contract.v1 JSON from planning")
+    p_ui.add_argument("--contract-sha256", help="File digest retained by the planning host")
+    p_ui.add_argument("--probe-identity", help="Current measurement request identity from the resolver")
     p_ui.add_argument("--evidence", help="Path to a rosslabs.ui-evidence.v1 receipt")
     p_ui.add_argument("--json", action="store_true", dest="emit_json")
     p_ui.set_defaults(func=_cmd_ui_intent)

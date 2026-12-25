@@ -2,6 +2,8 @@
 
 # Phase 1: Assess (full protocol)
 
+For mapped UI work, apply [contract-driven development](ui-intent-contract.md) during assessment. Record requested outcomes, existing app rules and unresolved requirements before implementation. Preserve the source of each check.
+
 > Loaded from `skills/build-loop/SKILL.md` summary. Contains the full Assess phase: state understanding, goal definition, and scoring criteria.
 
 ## Phase 1: Assess — State, Goal, and Criteria

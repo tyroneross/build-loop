@@ -339,13 +339,25 @@ def test_launcher_matches_shell(case, root):
     _release_compare("launcher", case, root)
 
 
+def _main_ref() -> str:
+    """The local main branch, else GitHub's: a pull request checkout has only the latter."""
+    for ref in ("refs/heads/main", "refs/remotes/origin/main"):
+        found = subprocess.run(
+            ["git", "-C", str(harness.REPO_ROOT), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+            capture_output=True,
+        )
+        if found.returncode == 0:
+            return ref
+    pytest.fail("no main to compare with; run: git fetch origin main:refs/remotes/origin/main")
+
+
 @pytest.mark.skipif(NATIVE_BIN.exists(), reason="needs bin/native/bl absent")
 @pytest.mark.parametrize("case", CASES, ids=[c.name for c in CASES])
 def test_missing_binary_matches_main(case, root, tmp_path):
     """With no binary, the launcher script behaves exactly like main's."""
     main_copy = harness.HOOK.parent / f".pre-edit-main-{os.getpid()}.sh"
     source = subprocess.run(
-        ["git", "-C", str(harness.REPO_ROOT), "show", "main:hooks/pre-edit-rally-point.sh"],
+        ["git", "-C", str(harness.REPO_ROOT), "show", f"{_main_ref()}:hooks/pre-edit-rally-point.sh"],
         check=True, capture_output=True,
     ).stdout
     main_copy.write_bytes(source)

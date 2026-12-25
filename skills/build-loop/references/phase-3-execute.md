@@ -2,6 +2,8 @@
 
 # Phase 3: Execute (full protocol)
 
+For [contract-driven UI work](ui-intent-contract.md), give the builder the accepted revision and relevant checks. Keep the planning record and approved digest under host control. Capture a fresh resolver probe identity for the candidate before measuring.
+
 For selected build products and benchmarks, follow [build output retention](../../../references/build-output-retention.md) while the source paths resolve. Check the receipt and memory reference before worktree closeout.
 
 
