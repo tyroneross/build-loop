@@ -110,6 +110,8 @@ At each new planning boundary, inspect aligned `planned` backlog candidates, rev
 
 Retain the existing iteration and convergence caps, budget, pause sentinel, ownership isolation and production/irreversible/major-impact boundaries. A held item does not prevent unrelated eligible work from continuing. Budget exhaustion persists the remaining task and condition through the Operations Center queue; an Ambient Agent dispatch needs a real granted capability and a verified condition, never a prose claim of permission.
 
+An idle Claude Code session can also start eligible work by itself when the user has turned on [idle next move](idle-next-move.md) for the repository. It is off by default; enable it only when the user asks.
+
 User instructions given during the session always take priority over this continuation. If the user pauses or issues a new instruction mid-drain, honour it immediately.
 
 The report's `## Queue continuation` section (added only when this path ran) lists: items processed, items deferred, items surfaced, and the stop reason.
