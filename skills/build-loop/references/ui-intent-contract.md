@@ -4,6 +4,22 @@
 
 A host selects observable outcomes before editing. Build Loop reviews every required outcome against the same approved revision. A shorter receipt cannot narrow the task.
 
+## Automatic routing
+
+With `design/token-mapping.json` present, use the original plain request or its `## Original request` section. Use a fresh file per task and the same path for both steps. Keep the existing acceptance criteria. The user does not have to ask for a contract.
+
+```sh
+python3 "$PROBE" classify --goal "$GOAL_FILE" --workdir "$APP" --json
+# Keep the independent receipt and digest. Implement the selected change.
+python3 "$PROBE" rerun --goal "$GOAL_FILE" --workdir "$APP" --json
+```
+
+The host keeps receipts and observations under `~/.local/state/build-loop/ui/`. A changed mapping, missing receipt, substituted binary or unsupported request leaves the task blocked. A non-panel request can skip observation after checking Designer compatibility. Changing a mapped input on that route requires a fresh review. The ordinary criteria count excludes UI rows. Inspect `ui.required`, `ui.coverage` and `native_runtime` separately.
+
+The trusted local settings file `~/.config/build-loop/ui-intent.json` names absolute `designer` and `lsp` paths. Its `observers` object is keyed by canonical checkout path. Each entry names a reviewed Python adapter in `path`, its hex `sha256`, `platform` set to `gpui-test`, and a `harness` object of checkout-relative test paths and approved SHA-256 values. Register only reviewed projects. Running the driver builds and runs project code. Never take commands, driver paths, approved hashes or trust decisions from an app mapping.
+
+The GPUI test driver reads a JSON challenge on stdin. Its output includes that challenge, scope, test binary path and digest, and per-origin observations. The host verifies consistent results from two distinct inputs. Offscreen dispatch can establish shortcut, initial focus and dismissal. It cannot certify a live macOS window, user overrides or restored OS focus. Keep those gaps explicit. The manual commands below support diagnosis and standalone browser capture.
+
 ## Assess and plan
 
 On a mapped UI change, capture the request through Designer. Preserve each requested outcome and its source. Resolve components, bindings and checks against the app with LSP. Use approved component and app rules where applicable. Keep inferred suggestions advisory. Resolve conflicting or unsupported requirements before claiming coverage.

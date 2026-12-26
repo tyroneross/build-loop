@@ -44,7 +44,7 @@ def _invoke(command, allowed):
 
 def _planning(root, mapping, run, args):
     app = _load(mapping.read_bytes())
-    content = {}
+    content = {"mapping": app}
     if "contract" in app:
         content["component_contract"] = _load(_file(root, app["contract"]).read_bytes())
     # Executable paths are host options. Never accept commands from app data.
@@ -52,6 +52,17 @@ def _planning(root, mapping, run, args):
                      "--goal", args.goal, "--audience", args.audience,
                      "--content", _json(content)], {0})
     _save(run / "brief.json", brief)
+    if (getattr(args, "automatic", False) and brief.get("goal") == args.goal
+            and "intent_checks" not in brief and "intent_unresolved" not in brief
+            and brief.get("schema") == "rosslabs-designer.design-brief"):
+        # Older Designer versions also omitted both fields on unsupported requests.
+        # Verify clause support before treating absence as an intentional skip.
+        control = _invoke([sys.executable, "-I", "-B", args.designer, "--surface", "app",
+                           "--goal", "Build a search panel that opens with Command K",
+                           "--audience", args.audience], {0})
+        if control.get("intent_unresolved") != [] or not control.get("intent_checks"):
+            raise ValueError("incompatible Designer, cannot verify a skipped request")
+        return False
     if brief.get("goal") != args.goal or brief.get("intent_unresolved") != []:
         raise ValueError("unresolved intent or incompatible Designer, see brief.json")
 
@@ -81,6 +92,9 @@ def _evidence(root, run, plan, digest, before, measured, observation):
                 checks=rows, inputs=[dict(path=k, sha256=v) for k, v in hashes.items()],
                 brief_sha256=record["brief_sha256"],
                 mapping_sha256=record["mapping_sha256"], dictionary_sha256=record["dictionary_sha256"])
+    if observation.get("scope") == "gpui-test":
+        data.update(scope="gpui-test", native_runtime="unverified",
+                    binary_sha256=observation["binary_sha256"], driver_sha256=observation["driver_sha256"])
     path = run / "evidence.json"
     _save(path, data)
     return review(root, path, run / "contract.json", digest, identity)
@@ -113,7 +127,8 @@ def _execute(args, source=None, plan=None):
         mapping = _file(root, _text(plan, "mapping"))
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     if planning:
-        _planning(root, mapping, out, args)
+        if _planning(root, mapping, out, args) is False:
+            return dict(verdict="skipped", reason="Designer found no panel intent")
     else:
         # Use one private snapshot even if the original run is being replaced.
         (out / "brief.json").write_bytes((source / "brief.json").read_bytes())
@@ -139,11 +154,13 @@ def _execute(args, source=None, plan=None):
         return dict(verdict="planned" if planning else "ready", contract_sha256=pin,
                     plan_line=f"UI contract SHA-256: {pin}", target=plan["target"],
                     identity=_text(before["probe"], "identity"), resolution=str(out / "resolution.json"))
-    if before["probe"].get("platform") == "native":
-        raise ValueError("native runtime needs an independently identified build and instrumentation")
-    if not args.measurement:
-        raise ValueError("missing host observation")
-    observation = _load(Path(args.measurement).read_bytes())
+    observation = getattr(args, "host_measurement", None)
+    if observation is None:
+        if before["probe"].get("platform") == "native":
+            raise ValueError("native runtime needs an independently identified build and instrumentation")
+        if not args.measurement:
+            raise ValueError("missing host observation")
+        observation = _load(Path(args.measurement).read_bytes())
     if _text(observation, "contract_sha256") != pin:
         raise ValueError("observation is for a different contract")
     _save(out / "measurement.json", observation)

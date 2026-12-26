@@ -7,6 +7,10 @@ these are execution structures within that owner.
 
 Read the target repository’s `NORTH_STAR.md` and `docs/PREFERRED-PROCESS.md` when present. Use the approved product wording ahead of older summaries. Keep proposed changes separate until explicitly approved. For Build Loop itself, see the [North Star](../../../NORTH_STAR.md) and [dogfooding preferences](../../../docs/PREFERRED-PROCESS.md).
 
+## Keep mapped UI outcomes on every path
+
+When the checkout contains `design/token-mapping.json`, preserve the original request in a fresh, run-specific goal file before editing. For direct, fixed and adaptive work, run the ordinary [acceptance checks](ui-intent-contract.md#automatic-routing) at intake and review. Keep the same goal path and workdir. A mapped goal can select checks even when no acceptance block is written. Preserve the returned plan line and receipt. A missing review or unverified required check blocks completion. Report the observed scope and outstanding live checks.
+
 ## Retrieve project evidence before acting
 
 For direct work and fixed chains involving a bug, prior decision, recurring

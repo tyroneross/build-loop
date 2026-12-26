@@ -8,7 +8,7 @@
       "scripts/**/*.py",
       "hooks/hooks.json"
     ],
-    "content_sha256": "3800f174a79fd267fd034d9897c0cf469b21b9d66faeae4403d8f774943451a9"
+    "content_sha256": "3b92c7d36fb0d239d008d80f2be8d8e9b1f601f5c8eeb61544ec8544395d0149"
   },
   "pipe_in": [
     "user goal / prompt",
@@ -1673,6 +1673,7 @@
       "scripts/ui_design_divergence.py": "Classify when a UI request needs divergent mockups before implementation.\"\"\"",
       "scripts/ui_intent_evidence.py": "Check a host's UI observations against the current checkout without executing app code.\"\"\"",
       "scripts/ui_intent_host.py": "Plan mapped UI work and translate a host measurement into reviewable evidence.\"\"\"",
+      "scripts/ui_workflow.py": "Route ordinary Build Loop goals through the host's pinned UI acceptance path.\"\"\"",
       "scripts/unit_guard.py": "unit_guard.py — make a wrong unit hard to write and easy to catch.",
       "scripts/ux_triage.py": "Static-scan UX-impacting issues and write queue entries for build-loop Review Sub-step D.",
       "scripts/validate_knowledge.py": "Validate the `.episodic/` + `.semantic/` + `.procedural/` tree.",
