@@ -522,6 +522,18 @@ def _cmd_ui_intent(args: argparse.Namespace) -> int:
     return {"match": 0, "skipped": 0, "drift": 1, "unverified": 2}[result["verdict"]]
 
 
+def _cmd_ui_host(args: argparse.Namespace) -> int:
+    import subprocess
+
+    try:
+        from ui_intent_host import execute
+        result = execute(args)
+    except (ImportError, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        result = {"verdict": "unverified", "reason": str(exc)}
+    print(json.dumps(result, indent=2))
+    return {"planned": 0, "ready": 0, "match": 0, "drift": 1, "unverified": 2}[result["verdict"]]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -553,6 +565,23 @@ def main(argv: list[str] | None = None) -> int:
     p_ui.add_argument("--evidence", help="Path to a rosslabs.ui-evidence.v1 receipt")
     p_ui.add_argument("--json", action="store_true", dest="emit_json")
     p_ui.set_defaults(func=_cmd_ui_intent)
+
+    for name in ("ui-plan", "ui-probe", "ui-review"):
+        cmd = sub.add_parser(name, help="Plan, refresh or review a mapped panel")
+        cmd.add_argument("--workdir", default=".")
+        cmd.add_argument("--out", required=True, help="New private directory outside the project")
+        cmd.add_argument("--lsp", default="rosslabs-lsp")
+        if name == "ui-plan":
+            cmd.add_argument("--goal", required=True)
+            cmd.add_argument("--audience", required=True)
+            cmd.add_argument("--mapping", default="design/token-mapping.json")
+            cmd.add_argument("--designer", required=True, help="Trusted rosslabs_designer.py path")
+        else:
+            cmd.add_argument("--run", required=True, help="Approved planning directory")
+            cmd.add_argument("--contract-sha256", required=True)
+        if name == "ui-review":
+            cmd.add_argument("--measurement", required=True)
+        cmd.set_defaults(func=_cmd_ui_host)
 
     args = parser.parse_args(argv)
     return args.func(args)

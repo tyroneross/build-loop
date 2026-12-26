@@ -148,9 +148,13 @@ def _compare(root: Path, evidence: Path, plan: dict, digest: str, probe_identity
         if _text(data, field) != expected:
             raise ValueError(f"wrong {field} for this review")
     _same_fields(plan, data, ("build", "context", "platform", "run_id", "probe_version",
-                              "mapping_sha256", "dictionary_sha256"))
+                              "mapping_sha256", "dictionary_sha256", "brief_sha256"))
     inputs = _rows(data, "inputs")
     _validate_inputs(root.resolve(strict=True), inputs, plan["inputs"])
+    if "mapping" in plan:
+        mapped = {item["path"]: item["sha256"] for item in inputs}
+        if mapped.get(_text(plan, "mapping")) != _text(plan, "mapping_sha256"):
+            raise ValueError("mapping input differs from approved mapping digest")
     supplied = data.get("checks")
     observed = _index([] if supplied == [] else _rows(data, "checks"))
     checks = []

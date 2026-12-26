@@ -2,7 +2,7 @@
 
 # Phase 1: Assess (full protocol)
 
-For mapped UI work, apply [contract-driven development](ui-intent-contract.md) during assessment. Record requested outcomes, existing app rules and unresolved requirements before implementation. Preserve the source of each check.
+For mapped UI work, apply [contract-driven development](ui-intent-contract.md) during assessment. Record requested outcomes, existing app rules and unresolved requirements before implementation. Preserve the source of each check. For a mapped panel, run `acceptance_probe.py ui-plan` with the original goal and trusted Designer and LSP tools. Retain the proposal outside the app.
 
 > Loaded from `skills/build-loop/SKILL.md` summary. Contains the full Assess phase: state understanding, goal definition, and scoring criteria.
 

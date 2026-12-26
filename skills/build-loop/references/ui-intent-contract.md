@@ -58,3 +58,28 @@ python3 "$CLAUDE_PLUGIN_ROOT/scripts/acceptance_probe.py" ui-intent --workdir "$
 - With no selection arguments, skipped grants no UI acceptance. A receipt alone is insufficient. Migrate legacy producers by preparing the contract before the run and providing the current resolver identity separately.
 
 The command compares plans and observations. It does not launch Designer, query the running app or grant release authority. Preserve the ordinary workflow for unadopted projects and non-UI tasks.
+
+## Run the mapped panel workflow
+
+For a mapped search panel or command palette, the host calls these commands by default during assessment and review. Use trusted tool paths. Prepare a new private output directory for each command outside the app. Here `CASE` is an existing private parent directory and `PROBE` is this plugin's `scripts/acceptance_probe.py`.
+
+```sh
+python3 "$PROBE" ui-plan --workdir "$APP" --out "$CASE/plan" \
+  --designer "$DESIGNER" --lsp "$LSP" --goal "$GOAL" --audience "$AUDIENCE"
+```
+
+The host reads `design/token-mapping.json` by default. Override it with `--mapping relative/path.json`. If the app references a component contract, the host passes its rules to Designer. Inspect the goal, unresolved clauses, sources, target and proposed coverage before approving the printed plan line. Store the digest as `PIN` in the host's approved record. A plan exit of zero only means a proposal is ready. Resolve unsupported requests before continuing.
+
+```sh
+python3 "$PROBE" ui-probe --workdir "$APP" --out "$CASE/current" \
+  --lsp "$LSP" --run "$CASE/plan" --contract-sha256 "$PIN"
+```
+
+Use the fresh `current/resolution.json` to observe the selected controls with an independent browser driver. Record `contract_sha256` from the approved run at capture, the exact `probe` object, the control focused before opening as `previousFocus`, and `actual` keyed by check kind. Start on the mapped origin or trigger. Preserve the raw observation. Never derive the expected starting point from the return target. The candidate supports static web fixture observations. Native acceptance needs independently verified build identity and instrumentation. The host deliberately withholds it.
+
+```sh
+python3 "$PROBE" ui-review --workdir "$APP" --out "$CASE/review" \
+  --lsp "$LSP" --run "$CASE/plan" --contract-sha256 "$PIN" --measurement "$OBSERVATION"
+```
+
+The host resolves again, checks current bytes and passes the generated evidence to the same reviewer as `ui-intent`. Keep the review directory and verdict. Code Audit can compare `review/evidence.json` with the pinned plan and fresh probe. A missing resolver, changed mapping, changed brief or stale measurement returns unverified. A source edit that preserves the contract calls for a fresh probe and observation. A changed expectation needs review of a new plan. A receipt cannot supply its own approval.
