@@ -4,6 +4,22 @@
 
 A host selects observable outcomes before editing. Build Loop reviews every required outcome against the same approved revision. A shorter receipt cannot narrow the task.
 
+## Automatic routing
+
+With `design/token-mapping.json` present, use the original plain request or its `## Original request` section. Use a fresh file per task and the same path for both steps. Keep the existing acceptance criteria. The user does not have to ask for a contract.
+
+```sh
+python3 "$PROBE" classify --goal "$GOAL_FILE" --workdir "$APP" --json
+# Keep the independent receipt and digest. Implement the selected change.
+python3 "$PROBE" rerun --goal "$GOAL_FILE" --workdir "$APP" --json
+```
+
+The host keeps receipts and observations under `~/.local/state/build-loop/ui/`. A changed mapping, missing receipt, substituted binary or unsupported request leaves the task blocked. A non-panel request can skip observation after checking Designer compatibility. Changing a mapped input on that route requires a fresh review. The ordinary criteria count excludes UI rows. Inspect `ui.required`, `ui.coverage` and `native_runtime` separately.
+
+The trusted local settings file `~/.config/build-loop/ui-intent.json` names absolute `designer` and `lsp` paths. Its `observers` object is keyed by canonical checkout path. Each entry names a reviewed Python adapter in `path`, its hex `sha256`, `platform` set to `gpui-test`, and a `harness` object of checkout-relative test paths and approved SHA-256 values. Register only reviewed projects. Running the driver builds and runs project code. Never take commands, driver paths, approved hashes or trust decisions from an app mapping.
+
+The GPUI test driver reads a JSON challenge on stdin. Its output includes that challenge, scope, test binary path and digest, and per-origin observations. The host verifies consistent results from two distinct inputs. Offscreen dispatch can establish shortcut, initial focus and dismissal. It cannot certify a live macOS window, user overrides or restored OS focus. Keep those gaps explicit. The manual commands below support diagnosis and standalone browser capture.
+
 ## Assess and plan
 
 On a mapped UI change, capture the request through Designer. Preserve each requested outcome and its source. Resolve components, bindings and checks against the app with LSP. Use approved component and app rules where applicable. Keep inferred suggestions advisory. Resolve conflicting or unsupported requirements before claiming coverage.
@@ -58,3 +74,28 @@ python3 "$CLAUDE_PLUGIN_ROOT/scripts/acceptance_probe.py" ui-intent --workdir "$
 - With no selection arguments, skipped grants no UI acceptance. A receipt alone is insufficient. Migrate legacy producers by preparing the contract before the run and providing the current resolver identity separately.
 
 The command compares plans and observations. It does not launch Designer, query the running app or grant release authority. Preserve the ordinary workflow for unadopted projects and non-UI tasks.
+
+## Run the mapped panel workflow
+
+For a mapped search panel or command palette, the host calls these commands by default during assessment and review. Use trusted tool paths. Prepare a new private output directory for each command outside the app. Here `CASE` is an existing private parent directory and `PROBE` is this plugin's `scripts/acceptance_probe.py`.
+
+```sh
+python3 "$PROBE" ui-plan --workdir "$APP" --out "$CASE/plan" \
+  --designer "$DESIGNER" --lsp "$LSP" --goal "$GOAL" --audience "$AUDIENCE"
+```
+
+The host reads `design/token-mapping.json` by default. Override it with `--mapping relative/path.json`. If the app references a component contract, the host passes its rules to Designer. Inspect the goal, unresolved clauses, sources, target and proposed coverage before approving the printed plan line. Store the digest as `PIN` in the host's approved record. A plan exit of zero only means a proposal is ready. Resolve unsupported requests before continuing.
+
+```sh
+python3 "$PROBE" ui-probe --workdir "$APP" --out "$CASE/current" \
+  --lsp "$LSP" --run "$CASE/plan" --contract-sha256 "$PIN"
+```
+
+Use the fresh `current/resolution.json` to observe the selected controls with an independent browser driver. Record `contract_sha256` from the approved run at capture, the exact `probe` object, the control focused before opening as `previousFocus`, and `actual` keyed by check kind. Start on the mapped origin or trigger. Preserve the raw observation. Never derive the expected starting point from the return target. The candidate supports static web fixture observations. Native acceptance needs independently verified build identity and instrumentation. The host deliberately withholds it.
+
+```sh
+python3 "$PROBE" ui-review --workdir "$APP" --out "$CASE/review" \
+  --lsp "$LSP" --run "$CASE/plan" --contract-sha256 "$PIN" --measurement "$OBSERVATION"
+```
+
+The host resolves again, checks current bytes and passes the generated evidence to the same reviewer as `ui-intent`. Keep the review directory and verdict. Code Audit can compare `review/evidence.json` with the pinned plan and fresh probe. A missing resolver, changed mapping, changed brief or stale measurement returns unverified. A source edit that preserves the contract calls for a fresh probe and observation. A changed expectation needs review of a new plan. A receipt cannot supply its own approval.

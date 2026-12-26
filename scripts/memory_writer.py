@@ -108,6 +108,29 @@ TOP_LEVEL_LANES = frozenset({
 })
 
 VALID_HOSTS = frozenset({"claude_code", "codex", "gemini", "other"})
+MEMORY_KINDS = ("personal-preference", "engineering-pattern", "failure-prevention", "optimization")
+
+
+def memory_kind(fields: dict) -> str | None:
+    """Explicit purpose wins. Preserve legacy storage types and paths."""
+    if "memory_kind" in fields:
+        kind = fields["memory_kind"]
+        return kind if kind in MEMORY_KINDS else None
+    typ = str(fields.get("type"))
+    if typ == "lesson":
+        name = str(fields.get("name", "")).lower().replace("-", " ")
+        if re.search(r"\b(optimization|latency|ranking|token budget|caching)\b", name):
+            return "optimization"
+        if re.search(r"\b(pattern|replay|recipe)\b", name):
+            return "engineering-pattern"
+        if re.search(r"\b(failure|regression|stale|duplicate|mismatch|bug|avoid|never)\b",
+                     name + " " + str(fields.get("description", "")).lower()):
+            return "failure-prevention"
+    return {"user-preference": "personal-preference", "pattern": "engineering-pattern",
+            "procedure": "engineering-pattern", "gotcha": "failure-prevention",
+            "debug-fix": "failure-prevention"}.get(typ)
+
+
 VALID_TYPES = frozenset({
     "tool", "deployment", "library-choice", "user-preference", "pattern",
     "feedback", "reference", "design", "convention", "gotcha", "decision",
@@ -856,6 +879,8 @@ def write(
         "created_at": existing_fm.get("created_at", now),
         "last_updated_at": now,
     }
+    if "memory_kind" in existing_fm:
+        fm["memory_kind"] = existing_fm["memory_kind"]
     if extra_frontmatter:
         # Copy the caller's dict before mutating — otherwise our .pop() drains the
         # caller's dict as a side effect, which surprised a code reviewer 2026-05-11.
@@ -864,6 +889,8 @@ def write(
             extra.pop(k, None)
         fm.update(extra)
 
+    if "memory_kind" in fm and fm["memory_kind"] not in MEMORY_KINDS:
+        raise ValueError("invalid memory_kind")
     content = _emit_frontmatter(fm) + "\n" + body.lstrip("\n")
     _atomic_write_text(path, content)
 
@@ -1217,6 +1244,7 @@ def _maybe_queue_lesson_on_busy(args: argparse.Namespace, body: str, file_rel: s
             "name": args.name,
             "description": args.description,
             "type": args.type,
+            "memory_kind": getattr(args, "memory_kind", None),
             "body": body,
             "file": file_rel,
             "scope": args.scope,
@@ -1254,6 +1282,7 @@ def _cli_write(args: argparse.Namespace) -> int:
             name=args.name,
             description=args.description,
             type_=args.type,
+            extra_frontmatter={"memory_kind": args.memory_kind} if getattr(args, "memory_kind", None) else None,
             run_id=args.run_id,
             workdir=args.workdir,
             host=args.host,
@@ -1337,6 +1366,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     w.add_argument("--file", default=None, help="Relative path inside memory-dir (optional; auto-derived from --type+--name when omitted)")
     w.add_argument("--name", required=True)
     w.add_argument("--description", required=True)
+    w.add_argument("--memory-kind", choices=MEMORY_KINDS, help="Purpose of this lesson in prework recall")
     w.add_argument("--type", required=True, choices=sorted(VALID_TYPES))
     w.add_argument("--run-id", required=True)
     w.add_argument("--workdir", required=True)

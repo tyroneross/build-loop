@@ -278,7 +278,7 @@ Per-criterion `gate_verdict`:
 
 `rerun` exit 0 = no criterion blocked; exit 1 = at least one blocked. Skip cleanly when goal.md has no `acceptance_probe` block (legacy/opt-in run; `no_probes`). Boundary discipline: the probe's declared `boundary` (`data|api|render|console|visual`) is the boundary the re-run observes — a `console`/`render` criterion is re-checked at that boundary, not via a cheaper `data` proxy. Full contract: `scripts/acceptance_probe.py` module docstring; Phase 1 capture in `phase-1-assess.md` §"Acceptance-probe contract".
 
-**UI intent evidence.** For a selected UI task, use the [approved contract and current probe](ui-intent-contract.md). Obtain the digest from planning and the probe identity from the current candidate's resolver request, independently of the submitted receipt.
+**UI intent evidence.** For a selected UI task, use the [approved contract and current probe](ui-intent-contract.md). Obtain the digest from planning and the probe identity from the current candidate's resolver request, independently of the submitted receipt. For a mapped panel, run `ui-probe`, observe the candidate and run `ui-review` as described in the guide. Withhold acceptance when instrumentation is missing.
 
 ```sh
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/acceptance_probe.py" ui-intent --workdir "$PWD" \

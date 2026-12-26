@@ -467,6 +467,39 @@ def store_relative_path(root: Path, path: Path) -> str:
     raise ValueError('path outside canonical memory store')
 
 
+def _attach_prework(row: dict[str, Any], root: Path) -> None:
+    """Read only small, hash-matched canonical notes. Never quote the body."""
+    evidence = row.get("evidence") or {}
+    if evidence.get("available") is not True or row.get("coverage", 0) < 0.5:
+        return
+    if evidence.get("review_state") == "rejected" or row.get("status") in INACTIVE_STATUSES:
+        return
+    try:
+        path = _safe_index_path(root, row["path"])
+        if not path or not path.is_file() or path.suffix != ".md":
+            return
+        with path.open("rb") as source:
+            data = source.read(65537)
+        if len(data) > 65536 or hashlib.sha256(data).hexdigest() != evidence.get("source_sha256"):
+            return
+        from daydream_review import SECRET
+        from memory_writer import _split_frontmatter, memory_kind
+        fields, _ = _split_frontmatter(data.decode("utf-8"))
+    except (ImportError, OSError, ValueError, RuntimeError):
+        return
+    kind = memory_kind(fields)
+    desc = fields.get("description")
+    if not kind or not isinstance(desc, str) or not desc.strip() or not desc.isprintable():
+        return
+    if str(fields.get("status", "")).lower() in INACTIVE_STATUSES | {"draft", "rejected", "withdrawn"}:
+        return
+    # Never clip a condition or exception, or copy credentials into the brief.
+    if len(desc) > 400 or SECRET.search(desc):
+        return
+    row["memory_kind"] = kind
+    row["summary"] = desc
+
+
 def verify_evidence(root: Path, results: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
     """Use the store-owned evaluator for every file-backed recall surface."""
     verifier = root / 'scripts' / 'memory_search' / 'evidence.py'
@@ -575,6 +608,8 @@ def locate(
 
     results, evidence_reasons = verify_evidence(root, results)
     reasons.extend(evidence_reasons)
+    for row in results[:3]:
+        _attach_prework(row, root)
     latency_ms = round((time.perf_counter() - started) * 1000, 3)
     receipt: dict[str, Any] = {
         "query": query,

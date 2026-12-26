@@ -203,6 +203,15 @@ class WriteTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
 
+    def test_memory_kind_survives_update(self):
+        args = dict(name="cache", description="Measure cache hits.", type_="lesson",
+                    run_id="test", workdir=str(self.tmp), host="codex")
+        mw.write(self.tmp, "lesson.md", "Original.", **args, extra_frontmatter={"memory_kind": "optimization"})
+        updated = mw.write(self.tmp, "lesson.md", "Changed.", **args)
+        self.assertEqual(updated["memory_kind"], "optimization")
+        with self.assertRaises(ValueError):
+            mw.write(self.tmp, "bad.md", "Other.", **args, extra_frontmatter={"memory_kind": "bad"})
+
     def test_write_creates_file_with_provenance(self):
         fm = mw.write(
             self.tmp, "lesson.md",

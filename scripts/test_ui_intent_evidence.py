@@ -128,6 +128,18 @@ class TestUIIntent(unittest.TestCase):
         self.assertEqual(result["required"], 1)
         self.assertEqual(result["checks"][0]["status"], "unverified")
 
+    def test_mapping_and_brief_digests_cannot_contradict_inputs(self):
+        for data in (self.data, self.expected):
+            data.update(brief_sha256="b" * 64, mapping_sha256="a" * 64)
+        self.expected.update(mapping="panel.js")
+        self.pin()
+        self.invoke(2, "unverified")
+        self.expected["mapping_sha256"] = self.data["mapping_sha256"] = self.input["sha256"]
+        self.pin()
+        self.invoke(0, "match")
+        self.data.pop("brief_sha256")
+        self.invoke(2, "unverified")
+
     def test_input_coverage(self):
         self.data["inputs"].append(dict(self.input))
         self.invoke(2, "unverified")

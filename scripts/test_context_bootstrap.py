@@ -979,6 +979,8 @@ class DeterministicLocatorIntegrationTests(unittest.TestCase):
                     "absolute_path": "/memory/lessons/hook.md",
                     "id": "hook",
                     "title": "Hook hygiene",
+                    "summary": "Resolve the binary path before invoking the hook.",
+                    "memory_kind": "failure-prevention",
                     "project": "_global",
                     "type": "lesson",
                     "score": 20,
@@ -1016,6 +1018,9 @@ class DeterministicLocatorIntegrationTests(unittest.TestCase):
 
         self.assertEqual(packet["lessons_retrieval"], "locator")
         self.assertEqual(packet["lessons_progressive"][0]["source_path"], "/memory/lessons/hook.md")
+
+        self.assertIn('[failure-prevention] "Resolve the binary path before invoking the hook."', packet["agent_brief"])
+        self.assertIn("/memory/lessons/hook.md", packet["agent_brief"])
 
     def test_empty_query_uses_workdir_name_for_locator(self):
         receipt = {

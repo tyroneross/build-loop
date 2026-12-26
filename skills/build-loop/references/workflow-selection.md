@@ -83,6 +83,10 @@ authority, capacity, independence or scope checks ([example](../../../docs/plans
   present. Approved product wording outranks older summaries; keep proposed changes
   separate until explicitly approved.
 
+## Keep mapped UI outcomes on every path
+
+When the checkout contains `design/token-mapping.json`, preserve the original request in a fresh, run-specific goal file before editing. For direct, fixed and adaptive work, run the ordinary [acceptance checks](ui-intent-contract.md#automatic-routing) at intake and review. Keep the same goal path and workdir. A mapped goal can select checks even when no acceptance block is written. Preserve the returned plan line and receipt. A missing review or unverified required check blocks completion. Report the observed scope and outstanding live checks.
+
 ## Retrieve project evidence before acting
 
 For direct work and fixed chains involving a bug, prior decision, recurring

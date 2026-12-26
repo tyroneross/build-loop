@@ -245,6 +245,7 @@ def _apply_lesson(record: dict[str, Any], workdir: Path, memory_root: Path | Non
         name=str(p.get("name") or "queued-lesson"),
         description=str(p.get("description") or ""),
         type_=str(p.get("type") or "lesson"),
+        extra_frontmatter={"memory_kind": p["memory_kind"]} if p.get("memory_kind") else None,
         run_id=str(record.get("run_id") or p.get("run_id") or "queued"),
         workdir=str(workdir),
         host=str(p.get("host") or "claude_code"),

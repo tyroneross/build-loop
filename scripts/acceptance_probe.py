@@ -446,6 +446,32 @@ def rerun_all(
 # ---------------------------------------------------------------------------
 
 
+def _auto_ui(args, goal_path, summary):
+    root = Path(args.workdir).resolve()
+    try:
+        from ui_workflow import route
+        result = route(root, goal_path, args.cmd)
+    except ImportError as exc:
+        if not (root / "design/token-mapping.json").exists():
+            return
+        result = {"verdict": "unverified", "reason": str(exc)}
+    if result is None:
+        return
+    summary["ui"] = result
+    if result["verdict"] in {"drift", "unverified"}:
+        summary["verdict"] = "invalid" if args.cmd == "classify" else "blocked"
+    elif args.cmd == "classify" and result["verdict"] == "planned" and not summary["criteria"]:
+        summary["verdict"] = "ok"
+    if result["verdict"] != "skipped":
+        summary["ui_required"] = result.get("required")
+        if "scope" in result:
+            summary["scope"] = result["scope"]
+            summary["native_runtime"] = result["native_runtime"]
+    if not args.emit_json:
+        runtime = f" native_runtime={result['native_runtime']}" if "native_runtime" in result else ""
+        print(f"UI {result['verdict']} {result.get('scope', '')}{runtime} {result.get('reason', '')}".rstrip())
+
+
 def _cmd_classify(args: argparse.Namespace) -> int:
     goal_path = Path(args.goal).resolve()
     try:
@@ -456,6 +482,7 @@ def _cmd_classify(args: argparse.Namespace) -> int:
         return 2
 
     summary = classify_all(criteria)
+    _auto_ui(args, goal_path, summary)
 
     if args.emit_json:
         print(json.dumps(summary, indent=2))
@@ -485,6 +512,7 @@ def _cmd_rerun(args: argparse.Namespace) -> int:
         return 2
 
     summary = rerun_all(criteria, workdir, timeout=args.timeout)
+    _auto_ui(args, goal_path, summary)
 
     if args.emit_json:
         print(json.dumps(summary, indent=2))
@@ -522,6 +550,18 @@ def _cmd_ui_intent(args: argparse.Namespace) -> int:
     return {"match": 0, "skipped": 0, "drift": 1, "unverified": 2}[result["verdict"]]
 
 
+def _cmd_ui_host(args: argparse.Namespace) -> int:
+    import subprocess
+
+    try:
+        from ui_intent_host import execute
+        result = execute(args)
+    except (ImportError, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        result = {"verdict": "unverified", "reason": str(exc)}
+    print(json.dumps(result, indent=2))
+    return {"planned": 0, "ready": 0, "match": 0, "drift": 1, "unverified": 2}[result["verdict"]]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -533,6 +573,7 @@ def main(argv: list[str] | None = None) -> int:
         "classify", help="Phase 1: validate each criterion carries a probe contract"
     )
     p_classify.add_argument("--goal", required=True, help="Path to goal.md")
+    p_classify.add_argument("--workdir", default=".")
     p_classify.add_argument("--json", action="store_true", dest="emit_json")
     p_classify.set_defaults(func=_cmd_classify)
 
@@ -553,6 +594,23 @@ def main(argv: list[str] | None = None) -> int:
     p_ui.add_argument("--evidence", help="Path to a rosslabs.ui-evidence.v1 receipt")
     p_ui.add_argument("--json", action="store_true", dest="emit_json")
     p_ui.set_defaults(func=_cmd_ui_intent)
+
+    for name in ("ui-plan", "ui-probe", "ui-review"):
+        cmd = sub.add_parser(name, help="Plan, refresh or review a mapped panel")
+        cmd.add_argument("--workdir", default=".")
+        cmd.add_argument("--out", required=True, help="New private directory outside the project")
+        cmd.add_argument("--lsp", default="rosslabs-lsp")
+        if name == "ui-plan":
+            cmd.add_argument("--goal", required=True)
+            cmd.add_argument("--audience", required=True)
+            cmd.add_argument("--mapping", default="design/token-mapping.json")
+            cmd.add_argument("--designer", required=True, help="Trusted rosslabs_designer.py path")
+        else:
+            cmd.add_argument("--run", required=True, help="Approved planning directory")
+            cmd.add_argument("--contract-sha256", required=True)
+        if name == "ui-review":
+            cmd.add_argument("--measurement", required=True)
+        cmd.set_defaults(func=_cmd_ui_host)
 
     args = parser.parse_args(argv)
     return args.func(args)
