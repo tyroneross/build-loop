@@ -25,6 +25,40 @@ Workflow selection now points agents to the repository North Star, scopes verifi
 - Renamed the repository-governance entrypoint to `repo-maintenance`; `repo-closeout` remains a one-release compatibility alias.
 - Repository artifact audits now discover nested caches recursively, protect canonical build roots by default, distinguish distributable release artifacts from ordinary build products, and surface live processes that reference already-removed artifact roots.
 
+## [0.50.0](https://github.com/tyroneross/build-loop/compare/build-loop-v0.49.0...build-loop-v0.50.0) (2026-12-26)
+
+
+### Features
+
+* call Agent Architect as an optional tool in planning and review ([2346e9e](https://github.com/tyroneross/build-loop/commit/2346e9ec17ac273cd83dcadb8bb85be48ae102da))
+* let a trivial run pass without an independent audit ([a023aec](https://github.com/tyroneross/build-loop/commit/a023aece1041bf99c618afd8ecbead50aaace3ab))
+* **memory:** plan and archive lessons the capture filed more than once ([445671b](https://github.com/tyroneross/build-loop/commit/445671b11fa65c04981143d64d7958661f4d0dda))
+* read the code and its connections before judging or changing it ([021d711](https://github.com/tyroneross/build-loop/commit/021d7119978a0fd90ac7a6041a177144ba8c4387))
+
+
+### Bug Fixes
+
+* **backlog:** let update reclassify an item into or out of the owner-decision bucket ([487d6e6](https://github.com/tyroneross/build-loop/commit/487d6e6c990ef596e3a56714d43d1ec3c766e25d))
+* **backlog:** make every reclassify refusal print a command that works ([3e099a2](https://github.com/tyroneross/build-loop/commit/3e099a22877d2fb73c5d21300f7accc8d92435f6))
+* **backlog:** refuse a decision retype for any in-progress item, quote printed commands ([6a1cad8](https://github.com/tyroneross/build-loop/commit/6a1cad81e64917e6697ba1e87521205d67681f01))
+* **capture:** compare the whole lesson, so one holding a blank line is filed once ([194477e](https://github.com/tyroneross/build-loop/commit/194477e52c08bee0b28ee61b9f4bacaf2d2e2ff2))
+* **capture:** file each lesson once and stop losing lessons with cut-off evidence ([6cb167f](https://github.com/tyroneross/build-loop/commit/6cb167fa776d6b60e29af652352f4a13ad3e02ba))
+* **capture:** match duplicate lessons by whole name and sentence, narrow the report gate ([1299eee](https://github.com/tyroneross/build-loop/commit/1299eeee14f30e9d7540fbaaa4c4d850a9665d28))
+* count uncommitted work when a closeout names no files ([d3d3108](https://github.com/tyroneross/build-loop/commit/d3d31082531766da2a2c1e373c32146616ed6e9c))
+* judge size and stored verdicts when closing direct runs ([800fc7d](https://github.com/tyroneross/build-loop/commit/800fc7dabe9d9bf07abe985b02f26c1262338211))
+* measure every named file when closing a run, or call the size unknown ([194c8bd](https://github.com/tyroneross/build-loop/commit/194c8bd65fbc7c15ae74b21c33edf43a147d2e5d))
+* **memory:** compare the whole lesson when grouping copies ([9a19e4e](https://github.com/tyroneross/build-loop/commit/9a19e4e511a0f4ff44051be21a0670b81de4a95a))
+* **memory:** treat lessons as copies only when slug and sentence both match ([fa70696](https://github.com/tyroneross/build-loop/commit/fa70696c90d77435e4469b3921643b354c6191a3))
+* **scan_findings:** count every checkout inside a superproject as own ([80974b8](https://github.com/tyroneross/build-loop/commit/80974b8485069defae33b319f53482b3d3e712d8))
+* **scan_findings:** decide ownership before dedup and without running git ([381e760](https://github.com/tyroneross/build-loop/commit/381e760feb4e5cc7855cf903f02e95f74d8692b7))
+* **scan_findings:** identify a repository by its shared git directory ([5f6efd9](https://github.com/tyroneross/build-loop/commit/5f6efd9a7e9dedd701a315e3cbb8a3ee5ea562a0))
+* **scan_findings:** keep local dedup unchanged and bound routing time ([f5e2398](https://github.com/tyroneross/build-loop/commit/f5e2398aaf2f6ce5efd8fcd950717e9f17bb57a5))
+* **scan_findings:** record every skipped other-repo finding in full ([32dc0e6](https://github.com/tyroneross/build-loop/commit/32dc0e63f048a6a0d471a492e2057f90990aa37e))
+* **scan_findings:** route by file identity, ignore tool installs, survive routing errors ([249e452](https://github.com/tyroneross/build-loop/commit/249e452ec829b6f67144eab3fb0f2c25aa7d9c18))
+* **scan_findings:** stop filing another repo's findings in the session repo's backlog ([5b3601f](https://github.com/tyroneross/build-loop/commit/5b3601fc7d55dcb88c8e3f164cbaf87d69009400))
+* **scan_findings:** treat a registered submodule with its own .git as own ([a4ac340](https://github.com/tyroneross/build-loop/commit/a4ac340b2d97a005b14dbb730143c57427de2cb6))
+* stop rejected and unaudited high-risk runs from passing ([9a0e2ce](https://github.com/tyroneross/build-loop/commit/9a0e2ce964126781404f06b20e7edfb36b926205))
+
 ## [0.49.0](https://github.com/tyroneross/build-loop/compare/build-loop-v0.48.0...build-loop-v0.49.0) (2026-12-21)
 
 
