@@ -1074,7 +1074,7 @@ class TestNoThirdPartyImports(unittest.TestCase):
     # fallback still runs when copied out without that sibling present.
     _STDLIB = {
         "__future__", "argparse", "datetime", "importlib", "json", "os", "re",
-        "secrets", "subprocess", "sys", "time", "pathlib", "typing",
+        "secrets", "shlex", "subprocess", "sys", "time", "pathlib", "typing",
     }
 
     def test_only_stdlib_imports(self):
@@ -1331,6 +1331,94 @@ class TestBucketsPromotionAndReconcile(_Base):
         self.assertEqual(fm["bucket"], "initiative")
         self.assertEqual(fm["workstream"], "dashboard-b")
         self.assertEqual(fm["gated"], "product-decision")
+
+    def _reclassify(self, item_id, **kw):
+        return bl.cmd_update(_NS(
+            repo=str(self.repo), id=item_id, status=None, bucket=kw.get("bucket"),
+            type=kw.get("type"), workstream=None, today="2026-06-20", no_mirror=True,
+        ))
+
+    def test_update_moves_a_fix_into_the_owner_decision_bucket(self):
+        item = self._new(title="pick a store", typ="fix")
+        result = self._reclassify(item["id"], type="decision", bucket="decision")
+        fm, _ = bl.read_item(Path(result["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("decision", "decision"))
+        self.assertEqual(result["type"], {"from": "fix", "to": "decision"})
+        index = (self.repo / ".build-loop" / "backlog" / "INDEX.md").read_text(encoding="utf-8")
+        self.assertIn("- User decisions: 1", index)
+
+    def test_update_moves_a_decision_back_to_planned_work(self):
+        item = self._new(title="choose", typ="decision")
+        result = self._reclassify(item["id"], type="fix", bucket="planned")
+        fm, _ = bl.read_item(Path(result["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("fix", "planned"))
+
+    def test_bucket_decision_alone_names_the_command_that_succeeds(self):
+        item = self._new(title="pick a store", typ="fix")
+        with self.assertRaises(ValueError) as caught:
+            self._reclassify(item["id"], bucket="decision")
+        message = str(caught.exception)
+        self.assertNotIn("<", message)
+        self._run_printed_command(message)
+        fm, _ = bl.read_item(Path(item["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("decision", "decision"))
+        return
+        fm, _ = bl.read_item(Path(item["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("fix", "planned"))
+
+    def test_type_alone_carries_the_bucket_with_it(self):
+        item = self._new(title="pick a store", typ="fix")
+        result = self._reclassify(item["id"], type="decision")
+        self.assertEqual(result["bucket"], {"from": "planned", "to": "decision"})
+        result = self._reclassify(item["id"], type="debt")
+        self.assertEqual(result["bucket"], {"from": "decision", "to": "planned"})
+        self.assertEqual(result["type"], {"from": "decision", "to": "debt"})
+
+    def test_moving_a_decision_out_by_bucket_alone_names_a_working_command(self):
+        item = self._new(title="choose", typ="decision")
+        with self.assertRaises(ValueError) as caught:
+            self._reclassify(item["id"], bucket="planned")
+        message = str(caught.exception)
+        self.assertNotIn("this item is type fix", message)
+        self._run_printed_command(message)
+        fm, _ = bl.read_item(Path(item["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("fix", "planned"))
+
+    def test_a_promoted_item_cannot_become_a_decision(self):
+        item = self._new(title="pick a store", typ="fix")
+        queue = self.repo / ".build-loop" / "queue"
+        queue.mkdir(parents=True, exist_ok=True)
+        (queue / f"{item['id']}.md").write_text("receipt", encoding="utf-8")
+        with self.assertRaises(ValueError) as caught:
+            self._reclassify(item["id"], type="decision")
+        self.assertIn("promoted", str(caught.exception))
+        fm, _ = bl.read_item(Path(item["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("fix", "planned"))
+
+    def test_an_in_progress_item_cannot_become_a_decision(self):
+        """A promoted initiative keeps its receipt in a worktree; in-progress is the signal."""
+        item = self._new(title="redesign", bucket="initiative")
+        self._update(item["id"], "in-progress", no_mirror=True)
+        with self.assertRaises(ValueError) as caught:
+            self._reclassify(item["id"], type="decision")
+        self.assertIn("in progress or promoted", str(caught.exception))
+        fm, _ = bl.read_item(Path(item["path"]).read_text(encoding="utf-8"))
+        self.assertEqual((fm["type"], fm["bucket"]), ("debt", "initiative"))
+
+    def _run_printed_command(self, message):
+        """Run the command a refusal prints, verbatim, through a shell."""
+        import os
+        import subprocess
+        command = message.split(": ", 1)[1] if "example: " not in message else message.split("example: ", 1)[1]
+        command = command[command.index("python3 "):] + " --no-mirror --today 2026-06-20"
+        done = subprocess.run(command, shell=True, capture_output=True, text=True,
+                              env={**os.environ, "BUILD_LOOP_MEMORY_STORE_ROOT": str(self.repo / "store")})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_update_rejects_an_unknown_type(self):
+        item = self._new(title="pick a store", typ="fix")
+        with self.assertRaises(ValueError):
+            self._reclassify(item["id"], type="chore")
 
     def test_planned_promotes_to_active_queue(self):
         item = self._new(title="ship parser", workstream="parser")
