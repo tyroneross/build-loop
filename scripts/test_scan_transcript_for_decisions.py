@@ -570,5 +570,162 @@ class CaptureWriteFailureLoggingTests(unittest.TestCase):
         self.assertIn("failed=1", text)
 
 
+class LessonDuplicateAndReportStatementTests(unittest.TestCase):
+    """A lesson is filed once across days and projects; report descriptions are activity."""
+
+    TEXT = "Hook timeouts are read as seconds, so 10,000 means about 2.8 hours."
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "store"
+        self.root.mkdir()
+        patcher = mock.patch.dict(os.environ, {"BUILD_LOOP_MEMORY_STORE_ROOT": str(self.root)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self._tmp.cleanup)
+        import _paths  # noqa: PLC0415
+        _paths.clear_memory_scope_cache()
+        self.addCleanup(_paths.clear_memory_scope_cache)
+        self.workdir = Path(self._tmp.name) / "repo"
+        self.workdir.mkdir()
+
+    def _file(self, project: str | None, day: str) -> Path:
+        lane = (self.root / "projects" / project / "lessons") if project else (self.root / "lessons")
+        lane.mkdir(parents=True, exist_ok=True)
+        return self._file_text(lane, day, self.TEXT)
+
+    def _file_text(self, lane: Path, day: str, text: str, slug: str | None = None) -> Path:
+        lane.mkdir(parents=True, exist_ok=True)
+        path = lane / f"{day}-lesson-{day}-{slug or scan.lesson_slug(text)}.md"
+        path.write_text(f"---\nname: n\ntype: lesson\n---\n\n{text}\n\nObserved in a session on {day}. Evidence: x\n", encoding="utf-8")
+        return path
+
+    def _written_name(self, run) -> str:
+        argv = run.call_args.args[0]
+        return argv[argv.index("--name") + 1]
+
+    def _ok_run(self):
+        return mock.patch.object(
+            scan.subprocess, "run",
+            return_value=subprocess.CompletedProcess([], 0, stdout="written", stderr=""),
+        )
+
+    def test_new_lesson_reaches_the_writer(self) -> None:
+        with self._ok_run() as run:
+            ok, detail = scan.write_lesson(self.workdir, {"decision": self.TEXT})
+        self.assertTrue(ok)
+        self.assertEqual(run.call_count, 1)
+        self.assertNotIn("duplicate", detail)
+
+    def test_same_lesson_from_an_earlier_day_in_another_project_is_not_refiled(self) -> None:
+        existing = self._file("groundwork", "2026-12-03")
+        with self._ok_run() as run:
+            ok, detail = scan.write_lesson(self.workdir, {"decision": self.TEXT})
+        self.assertTrue(ok)
+        self.assertEqual(run.call_count, 0)
+        self.assertIn(str(existing), detail)
+
+    def test_same_lesson_in_the_shared_lane_is_not_refiled(self) -> None:
+        self._file(None, "2026-11-01")
+        with self._ok_run() as run:
+            scan.write_lesson(self.workdir, {"decision": self.TEXT})
+        self.assertEqual(run.call_count, 0)
+
+    def test_a_different_lesson_is_still_filed(self) -> None:
+        self._file("groundwork", "2026-12-03")
+        with self._ok_run() as run:
+            scan.write_lesson(self.workdir, {"decision": "Rally imports rewrite occurred_at."})
+        self.assertEqual(run.call_count, 1)
+
+    def test_cut_off_evidence_is_accepted_by_the_real_writer_and_filed_once(self) -> None:
+        """Runs the canonical writer: a mid-sentence excerpt must not be rejected."""
+        subprocess.run(["git", "init", "-q", str(self.workdir)], check=True)
+        other = Path(self._tmp.name) / "other"
+        subprocess.run(["git", "init", "-q", str(other)], check=True)
+        item = {"decision": self.TEXT, "evidence": "Implemented the change.\n\n- Production depe"
+                                                   "ndencies were checked and the build stopped mid"}
+        first = scan.write_lesson(self.workdir, item)
+        self.assertTrue(first[0], first[1])
+        self.assertTrue(scan.write_lesson(other, item)[0])
+        filed = [p for p in self.root.rglob("*.md") if scan.lesson_slug(self.TEXT) in p.name]
+        self.assertEqual(len(filed), 1, filed)
+        self.assertTrue(filed[0].read_text().rstrip().endswith("."))
+
+    def test_a_lesson_whose_slug_is_the_tail_of_another_name_is_still_filed(self) -> None:
+        self._file_text(self.root / "lessons", "2026-11-01", "Integration tests fail.")
+        with self._ok_run() as run:
+            scan.write_lesson(self.workdir, {"decision": "Tests fail."})
+        self.assertEqual(run.call_count, 1)
+
+    def test_different_lessons_sharing_a_cut_slug_are_both_filed_under_distinct_names(self) -> None:
+        opening = "The report states a verified fact about how the system behaves: "
+        first, second = opening + "teams use spaces.", opening + "2 of 9 swaps were measured."
+        self.assertEqual(scan.lesson_slug(first), scan.lesson_slug(second))
+        self._file_text(self.root / "projects" / "a" / "lessons", "2026-10-01", first)
+        with self._ok_run() as run:
+            ok, detail = scan.write_lesson(self.workdir, {"decision": second})
+        self.assertTrue(ok)
+        self.assertEqual(run.call_count, 1)
+        name = self._written_name(run)
+        self.assertNotIn(scan.lesson_slug(first) + ".", name + ".")
+        # once filed under its own name, the second sentence is not filed again
+        self._file_text(self.root / "projects" / "b" / "lessons", "2026-10-02", second,
+                        slug=name.split("-", 3)[3])
+        with self._ok_run() as again:
+            ok, detail = scan.write_lesson(self.workdir, {"decision": second})
+        self.assertEqual(again.call_count, 0)
+        self.assertIn("duplicate of", detail)
+
+    def test_a_lesson_holding_a_blank_line_is_filed_once_by_the_real_writer(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.workdir)], check=True)
+        item = {"decision": "Hooks time out in seconds.\n\nSo 10,000 is about 2.8 hours.",
+                "evidence": "cut mid"}
+        self.assertTrue(scan.write_lesson(self.workdir, item)[0])
+        ok, detail = scan.write_lesson(self.workdir, item)
+        self.assertIn("duplicate of", detail)
+        filed = [p for p in self.root.rglob("*.md") if "hooks-time-out" in p.name]
+        self.assertEqual(len(filed), 1, filed)
+
+    def test_a_skipped_duplicate_is_counted_as_duplicate_not_lesson(self) -> None:
+        self._file("groundwork", "2026-12-03")
+        log_path = Path(self._tmp.name) / "scan.log"
+        saved = scan._LOG_FILE_PATH
+        scan._LOG_FILE_PATH = log_path
+        try:
+            scan._write_capture_items(
+                self.workdir, [{"capture_class": "lesson", "decision": self.TEXT}],
+                argparse.Namespace(db=None))
+        finally:
+            scan._LOG_FILE_PATH = saved
+        text = log_path.read_text()
+        self.assertIn("duplicate=1", text)
+        self.assertIn("lesson=0", text)
+
+    def test_report_statement_detection(self) -> None:
+        for text in (
+            "The report describes a verified behavior of the codebase.",
+            "The report states a verified fact about how the system behaves.",
+            "The report outlines a list of ongoing issues.",
+            "This report explains the difference between saved and sent.",
+        ):
+            self.assertTrue(scan.is_report_statement(text), text)
+        for text in (
+            self.TEXT,
+            "The reporter module drops events when the queue is full.",
+            "Report lint flags weak verbs; the report describes nothing.",
+            "The report states a verified fact: hook timeouts are read as seconds.",
+            "The response confirms success even when the write failed, so re-read the row.",
+        ):
+            self.assertFalse(scan.is_report_statement(text), text)
+
+    def test_report_statement_is_filed_as_activity_not_lesson(self) -> None:
+        item = {"capture_class": "lesson", "decision": "The report describes observed behavior."}
+        with mock.patch.object(scan, "write_lesson") as lesson, \
+                mock.patch.object(scan, "write_activity", return_value=(True, "p")) as activity:
+            scan._write_capture_items(self.workdir, [item], argparse.Namespace(db=None))
+        lesson.assert_not_called()
+        activity.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

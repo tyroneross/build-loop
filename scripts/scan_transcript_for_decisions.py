@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -931,15 +932,115 @@ def write_activity(workdir: Path, item: dict) -> tuple[bool, str]:
     return True, str(path)
 
 
+# A closing report restated as "The report describes a verified behavior ..." says
+# what the report was, not what was learned. 142 such titles were filed as lessons
+# between 2026-10-01 and 2026-12-24. A restatement that goes on to give the fact
+# after a colon ("The report states a verified fact: hooks time out in seconds")
+# still carries it, so only the bare form goes to the activity lane, which recall
+# never searches.
+_REPORT_STATEMENT_RE = re.compile(
+    r"^\s*(?:the|this)\s+report\s+(?:describes|states|outlines|explains|summari[sz]es)\b",
+    re.IGNORECASE,
+)
+
+
+def is_report_statement(text: str) -> bool:
+    """True when a captured lesson only describes what a report said."""
+    text = text or ""
+    return bool(_REPORT_STATEMENT_RE.match(text)) and ":" not in text
+
+
+def lesson_slug(text: str) -> str:
+    """Slug as the canonical writer stores it: a cut that lands on a dash drops the dash."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60].strip("-") or "lesson"
+
+
+def _same_sentence(path: Path, text: str) -> bool:
+    """True when the lesson filed at `path` opens with this sentence."""
+    try:
+        body = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if body.startswith("---\n"):
+        body = body[4:].partition("\n---\n")[2]
+    # The lesson is everything above the evidence or the closing sentence; a
+    # lesson may itself hold a blank line.
+    lesson = re.split(r"\n\s*\n(?=Evidence excerpt:|Observed in a session on )", body.strip(), maxsplit=1)[0]
+    return " ".join(lesson.lower().split()) == " ".join(text.lower().split())
+
+
+def find_existing_lesson(workdir: Path, slug: str, text: str) -> tuple[Path | None, bool]:
+    """Look for this lesson in every project's lessons lane and the shared lane.
+
+    Returns `(path, False)` when the same sentence is already filed, and
+    `(None, True)` when the slug is taken by a different sentence (slugs stop
+    at 60 characters, so lessons that open alike share one).
+
+    The lesson name carries the capture date, so the same sentence captured on a
+    later day, or from another repository in the same session, used to become a
+    new file: 1,211 of the 2,928 lessons filed between 2026-10-01 and 2026-12-24
+    were such copies.
+    """
+    try:
+        from _paths import memory_store_root  # noqa: PLC0415
+        root = memory_store_root(workdir)
+    except Exception as exc:  # noqa: BLE001 - hook safety: an unknown store means "new"
+        log(f"scan: lesson duplicate check skipped ({exc})")
+        return None, False
+    date = r"\d{4}-\d{2}-\d{2}"
+    name_re = re.compile(rf"^{date}-(?:lesson-)?(?:{date}-)?{re.escape(slug)}\.md$")
+    lanes = [root / "lessons"]
+    projects = root / "projects"
+    taken = False
+    try:
+        if projects.is_dir():
+            lanes.extend(sorted(child / "lessons" for child in projects.iterdir()))
+        for lane in lanes:
+            if not lane.is_dir():
+                continue
+            with os.scandir(lane) as entries:
+                names = [entry.name for entry in entries if name_re.match(entry.name)]
+            for name in sorted(names):
+                if _same_sentence(lane / name, text):
+                    return lane / name, False
+                taken = True
+    except OSError as exc:
+        log(f"scan: lesson duplicate check skipped ({exc})")
+    return None, taken
+
+
+def lesson_body(text: str, evidence: str, day: str) -> str:
+    """Render a lesson body whose last line is a complete sentence.
+
+    The evidence is a 400-character excerpt, so it usually stops mid-sentence.
+    When it was the last line, the canonical writer rejected the body as
+    truncated: 11,361 lesson captures were lost that way between 2026-11-17 and
+    2026-12-23. The excerpt now sits above a closing sentence.
+    """
+    excerpt = " ".join(evidence.split())[:400]
+    quoted = f"Evidence excerpt:\n\n> {excerpt}\n\n" if excerpt else ""
+    return f"{text}\n\n{quoted}Observed in a session on {day}.\n"
+
+
 def write_lesson(workdir: Path, item: dict) -> tuple[bool, str]:
     """Write an observed lesson to the project lessons lane through the canonical writer."""
     text = (item.get("decision") or "").strip()
     if not text:
         return False, "empty lesson"
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "lesson"
+    slug = lesson_slug(text)
+    existing, taken = find_existing_lesson(workdir, slug, text)
+    if existing is None and taken:
+        # Another lesson owns this slug. Give this one its own name so the
+        # writer does not overwrite or merge the two.
+        digest = hashlib.sha1(" ".join(text.lower().split()).encode("utf-8")).hexdigest()[:8]
+        slug = f"{slug[:51].strip('-')}-{digest}"
+        existing, _ = find_existing_lesson(workdir, slug, text)
+    if existing is not None:
+        log(f"scan: skipped duplicate lesson {slug!r}, already at {existing}")
+        return True, f"duplicate of {existing}"
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as handle:
-        handle.write(f"{text}\n\nObserved in a session on {datetime.now(timezone.utc).date().isoformat()}. "
-                     f"Evidence: {(item.get('evidence') or '').strip()[:400]}\n")
+        handle.write(lesson_body(text, item.get("evidence") or "",
+                                 datetime.now(timezone.utc).date().isoformat()))
         body_file = handle.name
     args = [
         sys.executable, str(HERE / "memory_writer.py"), "--scope", "project",
@@ -962,11 +1063,14 @@ def write_lesson(workdir: Path, item: dict) -> tuple[bool, str]:
 
 def _write_capture_items(workdir: Path, items: list[dict], args: argparse.Namespace) -> int:
     """Route segment-capture items to their lanes. Never raises: this runs in a hook."""
-    counts = {"decision": 0, "lesson": 0, "open_question": 0, "activity": 0, "failed": 0}
+    counts = {"decision": 0, "lesson": 0, "duplicate": 0, "open_question": 0,
+              "activity": 0, "failed": 0}
     for item in items:
         kind = item.get("capture_class")
         try:
             label = str(item.get("title") or item.get("decision") or "")[:80]
+            if kind == "lesson" and is_report_statement(str(item.get("decision") or "")):
+                kind = "activity"
             if kind == "lesson":
                 ok, detail = write_lesson(workdir, item)
             elif kind == "activity":
@@ -986,6 +1090,8 @@ def _write_capture_items(workdir: Path, items: list[dict], args: argparse.Namesp
         except Exception as exc:  # noqa: BLE001 - hook safety
             log(f"scan: capture write failed ({kind}): {exc}")
             ok = False
+        if ok and kind == "lesson" and str(detail).startswith("duplicate of "):
+            kind = "duplicate"
         counts[kind if ok and kind in counts else "failed"] += 1
     log("scan: done — " + ", ".join(f"{k}={v}" for k, v in counts.items()))
     return 0
