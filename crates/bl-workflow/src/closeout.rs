@@ -205,46 +205,68 @@ fn pin_range_if_possible(workdir: &Path, range: &str) -> String {
     }
 }
 
-fn discover_git_changes(workdir: &Path, explicit_range: Option<&str>) -> (Option<String>, Vec<String>) {
-    let resolved_range = match explicit_range.filter(|s| !s.trim().is_empty()) {
+/// The range to record and its files. Listing uncommitted work is Python's: without a range or
+/// named files, only a clean checkout with a parent commit is handled here.
+fn discover_git_changes(
+    workdir: &Path,
+    explicit_range: Option<&str>,
+    files_named: bool,
+) -> Result<(Option<String>, Vec<String>), CloseoutError> {
+    let git = |args: &[&str]| -> Option<String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(workdir)
+            .arg("--no-optional-locks")
+            .args(args)
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let explicit_range = explicit_range.filter(|s| !s.trim().is_empty());
+    let resolved_range = match explicit_range {
         Some(r) => Some(pin_range_if_possible(workdir, r)),
         None => match (git_rev_parse(workdir, "HEAD~1"), git_rev_parse(workdir, "HEAD")) {
             (Some(base), Some(head)) => Some(format!("{base}..{head}")),
             _ => None,
         },
     };
-    if let Some(ref rng) = resolved_range {
-        if let Ok(out) = Command::new("git")
-            .args(["-C", &workdir.to_string_lossy(), "diff", "--name-only", rng])
-            .output()
-        {
-            if out.status.success() {
-                let files = String::from_utf8_lossy(&out.stdout)
-                    .lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .map(String::from)
-                    .collect();
-                return (resolved_range, files);
-            }
+    if explicit_range.is_none() && !files_named {
+        let status = git(&[
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ]);
+        let dirty = |out: &str| {
+            out.lines()
+                .any(|l| !l.get(3..).is_some_and(|name| name.starts_with(".build-loop/")))
+        };
+        if status.is_some_and(|out| resolved_range.is_none() || dirty(&out)) {
+            return Err(CloseoutError::NeedsReconciliation(
+                "uncommitted work needs the Python file list".into(),
+            ));
         }
     }
-    if let Ok(out) = Command::new("git")
-        .args(["-C", &workdir.to_string_lossy()])
-        .args(["--no-optional-locks", "status", "--porcelain"])
-        .output()
-    {
-        if out.status.success() {
-            let files = String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .filter(|l| l.len() > 3)
-                .map(|l| l[3..].trim().to_string())
-                .filter(|l| !l.is_empty())
-                .collect();
-            return (None, files);
+    let names = resolved_range
+        .as_deref()
+        .and_then(|range| {
+            git(&[
+                "diff",
+                "--name-only",
+                "--no-relative",
+                "--ignore-submodules=none",
+                range,
+            ])
+        });
+    Ok(match names {
+        Some(names) => {
+            let files = names.lines().map(str::trim).filter(|l| !l.is_empty());
+            (resolved_range, files.map(String::from).collect())
         }
-    }
-    (None, Vec::new())
+        None => (None, Vec::new()),
+    })
 }
 
 fn normalize_auditor_verdict(raw: &str) -> Option<&'static str> {
@@ -470,8 +492,14 @@ pub fn execute_closeout(req: CloseoutRequest) -> Result<CloseoutReceipt, Closeou
         return Err(CloseoutError::NeedsReconciliation(reason.to_string()));
     }
 
-    let (resolved_range, git_files) = discover_git_changes(&workdir, req.diff_range.as_deref());
-    let files = req.explicit_files.unwrap_or(git_files);
+    let (resolved_range, git_files) = discover_git_changes(
+        &workdir,
+        req.diff_range.as_deref(),
+        req.explicit_files.is_some(),
+    )?;
+    let mut files = req.explicit_files.unwrap_or(git_files);
+    let mut once = std::collections::BTreeSet::new();
+    files.retain(|f| once.insert(f.clone()));
     let checks: Vec<String> = req
         .check_commands
         .into_iter()

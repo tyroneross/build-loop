@@ -96,43 +96,52 @@ def _pin_range_if_possible(workdir: Path, rng: str) -> str:
 
 
 def _git_changed_files(workdir: Path, diff_range: str | None) -> tuple[str | None, list[str]]:
-    resolved_range = _pin_range_if_possible(workdir, diff_range) if diff_range else None
-    if not resolved_range:
-        probe = subprocess.run(
-            ["git", "-C", str(workdir), "rev-parse", "--verify", "HEAD~1"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        head = subprocess.run(
-            ["git", "-C", str(workdir), "rev-parse", "--verify", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if probe.returncode == 0 and head.returncode == 0:
-            resolved_range = f"{probe.stdout.strip()}..{head.stdout.strip()}"
+    """The range to record and the files this work changed.
+
+    An explicit range lists its own files. Without one: the last commit's files (the
+    first commit has no range), then every uncommitted change, leaving out the run
+    records in .build-loop and other repositories inside this one.
+    """
+    def git(*args: str) -> str | None:
+        out = subprocess.run(["git", "-C", str(workdir), "-c", "diff.autoRefreshIndex=false", *args],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="surrogateescape", check=False)
+        return out.stdout if out.returncode == 0 else None
+
+    def changed(scope: str, renames: str = "-M") -> str | None:
+        """Changed names. --name-only would add touched files whose content is the same."""
+        out = git("diff", "--numstat", "-z", "--no-relative", "--ignore-submodules=none", renames, scope)
+        if out is None:
+            return None
+        names, fields = [], iter(out.split("\0"))
+        for field in filter(None, fields):
+            path = field.split("\t", 2)[2]
+            names.append(path or (next(fields), next(fields))[1])  # a rename's new name
+        return "\0".join(names)
+
+    if diff_range:
+        resolved_range = _pin_range_if_possible(workdir, diff_range)
+        committed = changed(resolved_range)
+        if committed is not None:
+            return resolved_range, [name for name in committed.split("\0") if name]
+    base, head = (git("rev-parse", "--verify", "-q", rev) for rev in ("HEAD~1", "HEAD"))
+    resolved_range = f"{base.strip()}..{head.strip()}" if base and head and not diff_range else None
+    listed = []
     if resolved_range:
-        diff = subprocess.run(
-            ["git", "-C", str(workdir), "diff", "--name-only", "-z", resolved_range],
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=False,
-        )
-        if diff.returncode == 0:
-            files = [name for name in diff.stdout.split("\0") if name]
-            return resolved_range, files
-    status = subprocess.run(
-        ["git", "-C", str(workdir), "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=False,
-    )
-    if status.returncode == 0:
-        return None, [entry[3:] for entry in status.stdout.split("\0") if len(entry) > 3]
-    return None, []
+        listed.append(changed(resolved_range))
+    elif head and not base and not _is_shallow(workdir):
+        listed.append(git("ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"))
+    listed.append(changed("HEAD", "--no-renames") if head
+                  else git("ls-files", "-z", "--full-name", "--", ":/"))
+    listed.append(git("ls-files", "--others", "--exclude-standard", "-z", "--full-name", "--", ":/"))
+    names = dict.fromkeys(name for out in listed for name in (out or "").split("\0"))
+    return resolved_range, [name for name in names if name and not name.endswith("/")
+                            and ".build-loop" not in Path(name).parts]
+
+
+def _is_shallow(workdir: Path) -> bool:
+    out = subprocess.run(["git", "-C", str(workdir), "rev-parse", "--is-shallow-repository"],
+                         capture_output=True, text=True, check=False)
+    return out.stdout.strip() == "true"
 
 
 def _size_context(workdir: Path, diff_range: str | None, resolved_range: str | None,
@@ -232,7 +241,7 @@ def _size_context(workdir: Path, diff_range: str | None, resolved_range: str | N
         committed: list[tuple[set[str], int | None]] | None = []
         if diff_range or resolved_range:
             committed = sizes(resolved_range or diff_range)
-        elif has_head and git("rev-parse", "--is-shallow-repository") == "false\n":
+        elif has_head and not _is_shallow(workdir):
             committed = sizes(empty, "HEAD")  # the first commit has no parent
     if uncommitted is None or committed is None:
         return unknown
@@ -366,9 +375,12 @@ def run_bounded_closeout(
     effective_run_id = compute_run_id(goal) if run_id is None else run_id
     if not _is_safe_run_id(effective_run_id):
         raise ValueError("invalid run_id: expected 1..=128 [A-Za-z0-9._:-], leading alphanumeric, not hook_*")
+    diff_range = (diff_range or "").strip() or None
     resolved_range, git_files = _git_changed_files(workdir, diff_range)
-    files = list(files_touched) if files_touched is not None else git_files
+    files = list(dict.fromkeys(files_touched)) if files_touched is not None else git_files
     size = _size_context(workdir, diff_range, resolved_range, files)
+    if files_touched is None and not resolved_range and _is_shallow(workdir):
+        size = {"lines_changed": None}  # the last commit's changes are not in this clone
     # Records are UTF-8; a name that is not is stored with its odd bytes escaped.
     files = [os.fsencode(f).decode("utf-8", "backslashreplace") for f in files]
     checks = [c for c in (check_commands or []) if c.strip()]
@@ -459,7 +471,6 @@ def run_bounded_closeout(
     if check_results:
         harness_obj["executed_checks"] = check_results
 
-    safe_csv_files = [f for f in files if "," not in f]
     with tempfile.TemporaryDirectory(prefix="bl-closeout-") as tmp:
         tmp_path = Path(tmp)
         harness_file = tmp_path / "harness.json"
@@ -485,8 +496,10 @@ def run_bounded_closeout(
             "--harness-json",
             str(harness_file),
         ]
-        if safe_csv_files:
-            argv.append("--files-touched=" + ",".join(safe_csv_files))
+        if files:
+            files_file = tmp_path / "files.json"
+            files_file.write_text(json.dumps(files), encoding="utf-8")
+            argv.extend(["--files-touched-json", str(files_file)])
         if resolved_range:
             argv.extend(["--diff-range", resolved_range])
         if checks:
@@ -515,14 +528,6 @@ def run_bounded_closeout(
         reflection=reflection_note or reason,
         exact_files=files,
     )
-
-    if any("," in f for f in files):
-        owed_verification.enforce_for_run_record(
-            workdir,
-            {"run_id": effective_run_id, "filesTouched": files},
-            written_by="bounded_closeout",
-            diff_range=resolved_range or "unknown",
-        )
 
     if profile["cross_vendor_required"] and waiver:
         owed_verification.clear_verifiers(

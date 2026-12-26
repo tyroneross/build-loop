@@ -239,11 +239,14 @@ receipt in one step with
 `python3 -m scripts.write_run_entry` `--harness-json <file>`, `review_trigger`,
 `owed_verification`, and `run_close_lint`). Direct work that changes 20 or more lines,
 more than one file, or a flagged risk surface needs an independent review: pass its
-verdict with `--auditor-verdict`, or the run is recorded as partial. Name every
-changed file with `--file`, once each: without it only the files in the last commit are
-measured, so other uncommitted work is missed. Pass `--diff-range` when the work spans several commits. Name only files
-this work changed: if git shows no change to a named file, the size is unknown and
-counts as high risk. Direct work may use a short readback when no
+verdict with `--auditor-verdict`, or the run is recorded as partial. At 200 or more
+lines, unknown size or flagged risk it also needs a second-vendor review, or
+`--cross-vendor-waiver-reason` saying why not. Name each changed file with `--file`;
+without it the last commit and every uncommitted change are measured, including edits
+this work did not make but not `.build-loop/` or repositories nested in this one. Pass
+`--diff-range` when the work spans several commits, and name any uncommitted files too:
+a range alone leaves them out. Name only files this work changed: if git shows no
+change to a named file, the size is unknown and counts as high risk. Direct work may use a short readback when no
 `.build-loop/` record exists. Do not promote the record into curated memory.
 
 Progress belongs in the run/context record, not automatically in host memory. Save it

@@ -88,6 +88,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--phases-json", default=None, help="Per-phase status dict as JSON string")
     p.add_argument("--files-touched", default=None, help="Comma-separated list of files touched")
+    p.add_argument("--files-touched-json", default=None,
+                   help="Path to a JSON list of files touched, for long lists and names with commas")
     p.add_argument(
         "--files-touched-from-git",
         action="store_true",
@@ -313,6 +315,12 @@ def _resolve_files_touched(
     supplied value or an absent one.
     """
     files_touched = _split_csv(args.files_touched or "")
+    if args.files_touched_json:
+        args.files_touched = args.files_touched or ""  # supplied, not left to default
+        listed = json.loads(Path(args.files_touched_json).read_text(encoding="utf-8"))
+        if not isinstance(listed, list) or not all(isinstance(f, str) and f for f in listed):
+            raise ValueError("--files-touched-json must decode to a list of file names")
+        files_touched = list(dict.fromkeys(files_touched + listed))
     if not args.files_touched_from_git:
         return files_touched, False
     head = "HEAD"
@@ -445,11 +453,11 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("build run_id must be 1-128 letters, digits, dots, underscores, colons or hyphens, starting with a letter or digit")
         args.diff_range = _run_diff_range(workdir, state_path, run_id, args.diff_range)
         payloads = _load_optional_payloads(args)
-    except (json.JSONDecodeError, ValueError) as e:
+        files_touched, git_contributed = _resolve_files_touched(args, state_path, workdir)
+    except (OSError, ValueError) as e:  # a JSON decode error is a ValueError
         log(f"validation error: {e}")
         return 1
 
-    files_touched, git_contributed = _resolve_files_touched(args, state_path, workdir)
     active = _split_csv(args.active_experimental_artifacts or "")
     diagnostic_commands = [
         c for c in (args.diagnostic_commands or "").splitlines() if c.strip()

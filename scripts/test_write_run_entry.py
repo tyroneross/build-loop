@@ -635,6 +635,23 @@ class WriteRunEntryTests(unittest.TestCase):
         self.assertEqual(applied["co_applied_experimental_artifacts"], [])
         self.assertFalse(applied["confounded"])
 
+    def test_files_touched_json_is_checked_and_merged(self) -> None:
+        listing = self.workdir / "files.json"
+        base = ["--workdir", str(self.workdir), "--goal", "g",
+                "--outcome", "partial", "--run-id", "r1", "--files-touched", "c.py",
+                "--files-touched-json", str(listing)]
+        for bad in (None, '"abc"', "[1]", "null", "[", '[""]'):
+            with self.subTest(bad=bad):
+                if bad is not None:
+                    listing.write_text(bad, encoding="utf-8")
+                result = run(base)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("validation error", result.stderr)
+        listing.write_text('["a,b.py", "c.py"]', encoding="utf-8")
+        self.assertEqual(run(base).returncode, 0)
+        state = json.loads((self.workdir / ".build-loop/state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["runs"][-1]["filesTouched"], ["c.py", "a,b.py"])
+
     def test_corrupt_state_json_exits_1(self) -> None:
         self.state.parent.mkdir(parents=True)
         self.state.write_text("{corrupted-not-json")

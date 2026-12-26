@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -418,6 +419,85 @@ class BoundedCloseoutTests(unittest.TestCase):
             row = json.loads((root / ".build-loop/state.json").read_text(encoding="utf-8"))["runs"][-1]
             self.assertEqual(row["filesTouched"], ["src/caf\\xe9.py"])
             self.assertEqual(r["outcome"], "pass")
+
+    def test_close_without_named_files_counts_uncommitted_work(self) -> None:
+        big = "".join(f"y{i} = {i}\n" for i in range(400))
+        bl = HERE.parent / "target/debug/bl"
+        writers = [[sys.executable, str(SCRIPT)]] + ([[str(bl), "closeout"]] if bl.is_file() else [])
+
+        def edit(root: Path) -> None:
+            (root / "other.py").write_text(big, encoding="utf-8")
+
+        def new(root: Path) -> None:
+            (root / "pkg").mkdir()
+            (root / "pkg/new.py").write_text(big, encoding="utf-8")
+
+        def first(root: Path) -> None:
+            edit(root), new(root)
+            subprocess.run(["git", "-C", str(root), "checkout", "-q", "--orphan", "one"], check=True)
+            commit(root)
+
+        def records(root: Path) -> None:
+            (root / ".build-loop").mkdir()
+            (root / ".build-loop/notes.md").write_text(big, encoding="utf-8")
+
+        def nested(root: Path) -> None:
+            _init_repo(Path(shutil.copytree(root, root / "nested", ignore=lambda *_: ["src", ".git"])))
+
+        def shallow(root: Path) -> None:
+            (root / ".git/shallow").write_text(subprocess.run(
+                ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                check=True).stdout, encoding="utf-8")
+
+        def commit(root: Path) -> None:
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(root), "-c", "user.name=T", "-c",
+                            "user.email=t@example.com", "commit", "-qm", "c"], check=True)
+
+        def reverted(root: Path) -> None:
+            edit(root)
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+            (root / "other.py").write_text("y0 = 0\n", encoding="utf-8")
+
+        for change, expected in ((None, ("pass", "skip", 2)), (reverted, ("pass", "skip", 2)), (edit, ("partial", "high", 401)),
+                                 (new, ("partial", "high", 402)), (first, ("partial", "high", None)),
+                                 (records, ("pass", "skip", 2)), (nested, ("pass", "skip", 2)),
+                                 (shallow, ("partial", "high", None))):
+            for writer in writers:
+                with self.subTest(change=change and change.__name__, writer=writer[-1]), \
+                        tempfile.TemporaryDirectory() as td:
+                    root = Path(td)
+                    _init_repo(root)
+                    (root / "other.py").write_text("y0 = 0\n", encoding="utf-8")
+                    commit(root)
+                    (root / "src/a.py").write_text("x = 3\n", encoding="utf-8")
+                    commit(root)
+                    if change:
+                        change(root)
+                    subprocess.run([*writer, "--workdir", td, "--structure", "direct", "--goal", "g",
+                                    "--reason", "r", "--run-id", "r1", "--check-cmd", "true",
+                                    "--execute-checks"], capture_output=True, check=False,
+                                   env={**os.environ, "BUILD_LOOP_NATIVE_HOOKS": "off"})
+                    row = json.loads((root / ".build-loop/state.json").read_text("utf-8"))["runs"][-1]
+                    self.assertEqual((row["outcome"], row["harness"]["review_profile"]), expected[:2])
+                    if expected[2] is not None:
+                        self.assertEqual(row["harness"].get("lines_changed"), expected[2])
+                    self.assertFalse([f for f in row["filesTouched"] if ".build-loop" in f])
+
+    def test_long_file_lists_keep_every_review_owed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            _init_repo(root)
+            names = [f"docs/{'d' * 60}{i:04}.md" for i in range(1500)] + ["a,b.md", "zzz_auth/login.py"]
+            for name in names:
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).write_text("x\n", encoding="utf-8")
+            close = dict(workdir=root, structure="direct", goal="g", reason="r", run_id="r1")
+            run_bounded_closeout(**close)
+            row = json.loads((root / ".build-loop/state.json").read_text("utf-8"))["runs"][-1]
+            self.assertLessEqual(set(names), set(row["filesTouched"]))
+            owed = (root / ".build-loop/owed-verification.json").read_text("utf-8")
+            self.assertIn(bounded_closeout.owed_verification.CROSS_VENDOR_VERIFIER, owed)
 
     def test_moves_and_typos_close_alike_in_both_writers(self) -> None:
         big = "".join(f"y{i} = {i}\n" for i in range(400))
