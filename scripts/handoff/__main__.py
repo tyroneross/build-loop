@@ -26,6 +26,8 @@ Zero new dependencies. Python 3.11+.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import os
 import re
 import json
 import subprocess
@@ -526,7 +528,29 @@ def _section(items: list[str], fallback: str = "none") -> str:
     return "\n".join(f"- {t}" for t in items)
 
 
-def compose(workdir: Path, *, full_git: bool = False) -> dict:
+def _continuity(workdir: Path, selected: Path | None) -> dict | None:
+    """Prefer an explicit sealed file. Never scan other sessions or inline private notes."""
+    if selected is None:
+        session = os.environ.get("CODEX_THREAD_ID") or os.environ.get("CLAUDE_SESSION_ID")
+        if not session or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}", session):
+            return None
+        selected = workdir / ".bookmark" / "sessions" / session / "continuity.md"
+    try:
+        path = selected.resolve(strict=True)
+        if not path.is_file() or selected.is_symlink() or path.suffix != ".md":
+            return None
+        data = path.read_bytes()
+        if not data.strip() or _stale_marker(data.decode("utf-8")):
+            return None
+        digest = hashlib.sha256(data).hexdigest()
+        if path.parent.name == "sealed" and path.stem != digest:
+            return None
+        return {"path": str(path), "sha256": digest}
+    except (OSError, UnicodeError, RuntimeError):
+        return None
+
+
+def compose(workdir: Path, *, full_git: bool = False, continuity: Path | None = None) -> dict:
     """Read all sources, return {document, sources, errors}."""
     bl = workdir / ".build-loop"
     sources: list[str] = []
@@ -643,7 +667,20 @@ def compose(workdir: Path, *, full_git: bool = False) -> dict:
         workdir=str(workdir),
     )
 
-    return {"document": document, "sources": sources, "errors": errors, "ts": ts}
+    companion = _continuity(workdir, continuity)
+    if companion:
+        sources.append(companion["path"])
+        message = (f"Verify and read [Full project continuity](<{companion['path']}>) before acting. "
+                   f"SHA-256 `{companion['sha256']}`. Stop if it differs. "
+                   "Check the scope and revision against current evidence.")
+    else:
+        message = ("**Incomplete handoff.** Supply the current project's full continuity document "
+                   "with --continuity before transfer. Include the original plan, changes and reasons, "
+                   "decisions, evidence, unknowns and ranked next steps.")
+    title, _, body = document.partition("\n")
+    document = f"{title}\n\n{message}\n{body}"
+    return {"document": document, "sources": sources, "errors": errors, "ts": ts,
+            "continuity": companion}
 
 
 # ---------------------------------------------------------------------------
@@ -754,10 +791,17 @@ def main() -> None:
                         help=f"List every dirty path in §4 instead of capping the "
                              f"listing at {_GIT_STATUS_CAP} and summarizing the rest "
                              f"by top-level path")
+    parser.add_argument("--continuity", type=Path, help="Exact full continuity Markdown file for this transfer")
+    parser.add_argument("--require-continuity", action="store_true", help="Refuse an incomplete transfer")
     args = parser.parse_args()
 
     workdir = args.workdir.resolve()
-    result = compose(workdir, full_git=args.full_git)
+    result = compose(workdir, full_git=args.full_git, continuity=args.continuity)
+    if (args.output or args.require_continuity or args.continuity) and not result["continuity"]:
+        parser.error("Missing, unreadable, stale or mismatched continuity document")
+    if args.output and (args.output.resolve() == Path(result["continuity"]["path"]) or
+                        (args.output.exists() and args.output.samefile(result["continuity"]["path"]))):
+        parser.error("Output would overwrite the continuity document")
 
     if args.json_out:
         print(json.dumps(result, ensure_ascii=False))

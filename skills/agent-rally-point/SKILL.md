@@ -13,6 +13,12 @@ standalone repo matures. Treat it as a mini-plugin inside build-loop: keep the
 substrate logic, docs, tests, and thin build-loop adapters grouped so spin-out
 is mechanical later.
 
+## RossLabs project continuity
+
+Every work transfer includes the full project record. Before handing off, refresh private `continuity.md` beside the session or run handoff. Preserve the original plan and purpose, changes and reasons, creative and technical decisions, constraints, dated evidence, completed and in-flight work, unstarted priorities, unknowns and why, and the next authorized action with checks and stop conditions. Separate validation, commit, push and deployment. Exclude secrets.
+
+Link the exact record and SHA-256 in the short packet or use Bookmark's paired seal. Use the verified parent record plus a scoped update for worker returns. When storage differs, include the authorized content inline or use an accessible private copy. Never publish it automatically. The receiver verifies both records and current ownership before acting. Mark missing or mismatched context incomplete. Never substitute a different session.
+
 ## Native Surface
 
 | Purpose | Path |

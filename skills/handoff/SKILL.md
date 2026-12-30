@@ -9,7 +9,15 @@ user-invocable: false
 # Build-Loop Handoff
 
 Compose a complete, durable handoff document from the current build-loop run state,
-then (optionally) launch a fresh session in the STABLE checkout with that document injected.
+then apply the automatic continuation policy in the verified task checkout.
+
+## RossLabs project continuity
+
+Every work transfer includes the full project record. Before handing off, refresh private `continuity.md` beside the session or run handoff. Preserve the original plan and purpose, changes and reasons, creative and technical decisions, constraints, dated evidence, completed and in-flight work, unstarted priorities, unknowns and why, and the next authorized action with checks and stop conditions. Separate validation, commit, push and deployment. Exclude secrets.
+
+Link the exact record and SHA-256 in the short packet or use Bookmark's paired seal. Use the verified parent record plus a scoped update for worker returns. When storage differs, include the authorized content inline or use an accessible private copy. Never publish it automatically. The receiver verifies both records and current ownership before acting. Mark missing or mismatched context incomplete. Never substitute a different session.
+
+For Build Loop, pass `--continuity "/absolute/path/to/continuity.md" --require-continuity` to every `scripts/handoff` transfer, preferably with the sealed copy from Bookmark kickoff. The composer can also locate the current Codex or Claude session draft under `.bookmark/sessions/<id>/`. Without a companion the default output is an incomplete draft. Keep both files accessible after worktree cleanup.
 
 ## When to use
 
@@ -217,133 +225,22 @@ cold reader can resume without the author. All of that work is wasted if the rea
 locate the document. The most common failure is not a thin handoff; it is a good handoff
 nobody found.
 
-## Usage — no flag (emit doc)
+## Compose and transfer
 
-```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/handoff --workdir "$PWD"
+Refresh the private companion first. Include the run ID, exact worktree, active writers, pending reviews, baseline and current branch heads and the checks required to accept the next change. Preserve the full original plan and the reasons for any changes. Prefer a stable private storage location if the checkout will be removed. Confirm both files will survive cleanup.
+
+```sh
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/handoff" --workdir "$PWD" --continuity "$CONTINUITY_PATH" --require-continuity --output "$RUN_HANDOFF_PATH"
 ```
 
-Prints the handoff doc to stdout. Pipe to a file or share directly.
+Use separate absolute paths for the full record and the output. Console and JSON previews can report incomplete context. File output requires a valid companion. Use `--full-git` to expand the working-tree listing. Keep this output private unless sharing it was specifically authorized. Link the generated run report from the short Bookmark handoff before sealing both files. Verify the project, source session and receiver access to all three artifacts before transfer.
 
-```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/handoff --workdir "$PWD" --output handoff.md
-```
+## Automatic continuation
 
-Writes to a file instead, and prints where it landed **plus a browsable URL**:
+For an authorized session handoff, continue without asking for another prompt. Save and seal both files in the exact task checkout. Respect save-only requests, disabled handoffs and existing successors. A snapshot, worker return or review alone never triggers a launch.
 
-```
-Handoff written to /path/projects/<proj>/handoffs/2026-08-25-lane.md
-  url: https://github.com/<owner>/<repo>/blob/main/projects/<proj>/handoffs/2026-08-25-lane.md
-  (live)
-```
+Prefer the host's verified in-place fresh session when it can safely clear the right conversation and restore both files. Otherwise create one fresh same-provider session with the verified kickoff, preserving model and working directory. In Codex Desktop use the native new-thread tool when authorized. In a CLI use `bookmark handoff transfer --session SOURCE_ID --provider PROVIDER` (codex, claude, cursor, muse, antigravity or gemini). Use the source session ID, never the newest session. Easy Terminal owns panes where it drives handoffs. Do not type reset commands into an active editor.
 
-A handoff is written so someone ELSE can pick the work up, and an absolute local
-path names a file on one machine — useless to a peer session, a ticket, or
-another host. The URL is the part that travels.
+Record the new identity. Verify receiver pickup and the first authorized step separately. Never retry uncertain delivery, launch a duplicate, change providers silently or close a predecessor on a launch receipt. A reset replaces the prior context, so use a separate successor if independent predecessor review is required.
 
-Two states are distinguished, because a link to unpushed content is worse than
-no link: `(live)` means the upstream holds this exact content; `(NOT PUSHED YET
-— commit and push before sharing)` means it does not. An untracked file reports
-NOT PUSHED, not live — `git diff @{u} -- <path>` exits 0 for a path git has
-never seen, so the check confirms the upstream actually has the path first.
-
-When no github/gitlab origin resolves for that path, it prints the `file://` URI
-and says the doc is local-only. It never guesses a URL: a wrong link sends the
-reader to a 404 or to a stale copy of a different file.
-
-```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/handoff --workdir "$PWD" --json
-```
-
-Emits a JSON envelope `{document, sources, errors, ts}` for programmatic use.
-
-```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/handoff --workdir "$PWD" --full-git
-```
-
-Lists every dirty path in §4 instead of capping at 40 and summarizing the rest.
-Combines with any of the flags above.
-
-## Usage — `--launch` (fresh session)
-
-The command layer (asking `/build-loop:run` for a handoff with `--launch`) handles this. The skill provides
-the doc; the command layer handles host-specific launch.
-
-**What `--launch` does:**
-1. Compose the handoff doc from the CURRENT run state.
-2. Write it to `.build-loop/handoff-latest.md` in the STABLE checkout.
-3. Start a fresh host session at the STABLE checkout root (not the worktree).
-4. Inject the handoff doc so the new session opens with full context.
-
-**Host behavior:**
-
-| Host | Launch method | Handoff injection |
-|------|--------------|-------------------|
-| Claude Code | `claude --print` with doc as initial prompt prefix | Inline in opening message |
-| Codex | `codex` with `--context` flag or stdin | Depends on Codex version |
-| Easy Terminal (ptyd) | `ptyd agent start <name> -- <cmd...>`, verified via `ptyd agent read <name>` | Seeded prompt (bookmark + brief) passed as the launched command's own opening argument/stdin |
-| Unknown / unsupported | Emit doc + print instructions, exit 0 | Manual paste |
-
-The `--launch` path always writes `.build-loop/handoff-latest.md` regardless of host
-support — the doc is the primary deliverable; launch is a convenience.
-
-**Easy Terminal (ptyd) host row — detail.** At the 75% context threshold, launch a
-seeded SUCCESSOR pair — a lead and a reviewer, each its own pane — rather than one
-session, so the reviewer can check the lead's work against the same handoff instead
-of trusting a self-report:
-
-```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/handoff --workdir "$PWD" --output .build-loop/handoff-latest.md
-ptyd agent start successor-lead     -- claude "$(cat .build-loop/handoff-latest.md)"
-ptyd agent start successor-reviewer -- claude "$(cat .build-loop/handoff-latest.md)
-
-You are the REVIEWER, not the lead. Read the brief above, then verify successor-lead's
-work against it rather than repeating it."
-ptyd agent read successor-lead
-ptyd agent read successor-reviewer
-```
-
-`claude "<prompt>"` starts an interactive session seeded with the brief (verified against `claude --help`: interactive by default; `-p/--print` would answer once and exit, which is wrong for a successor). The CLI resolves its daemon through `$PTYD_SOCKET_PATH` (default `~/.config/ptyd/ptyd.sock`, `daemon/ptyd/src/main.rs:71-74`); export it explicitly so a test launch never lands in the user's live instance.
-
-`ptyd agent start <name> [--cwd P] [--workspace ID] [--tab ID] [--session-id ID]
-[--identity ID] [--force] [--focus|--no-focus] -- <argv...>` and
-`ptyd agent read <name> [--source visible|recent] [--lines N]` are both defined in
-`daemon/ptyd/src/agent.rs` in the easy-terminal repo (`cli_agent` dispatch at
-`agent.rs:100-110`; `agent_start` at `agent.rs:121`; `agent_read` at `agent.rs:387`),
-with a worked `agent start` example at `daemon/ptyd/docs/CLIENT-API.md:533`. `ptyd` is
-not installed on PATH by default — resolve the binary path in that checkout before
-using this row, and never run an untried `--help` invocation speculatively (a stray
-`ptyd workspace create --help` has been observed to actually create a workspace as a
-side effect).
-
-The brief seeded into each pane's opening prompt must name: every file the outgoing
-session owns (so the successor doesn't re-claim or collide on them), every open
-review/PR the outgoing session started, and the current branch heads (local + any
-pushed remote) — the same three facts a cold-read handoff needs per the seven content
-classes above, condensed for a pane that has no scrollback before this prompt.
-
-**Gotcha — default socket may be the user's live instance.** `ptyd`'s CLI resolves its
-control socket from `$PTYD_SOCKET_PATH`, defaulting to `~/.config/ptyd/ptyd.sock`
-(`daemon/ptyd/src/main.rs:71-74`) when that env var is unset. That default likely
-addresses the user's own running Easy Terminal, not a disposable test instance. Any
-test or verification of this row must export `PTYD_SOCKET_PATH` to an explicit,
-throwaway socket first — there is no `--socket` CLI flag, only the env var — so a test
-run never sends `agent start`/`agent read` at the user's live session.
-
-**Important:** launch always targets the STABLE checkout (`git worktree list` → the
-`[bare]` or main entry), not the current worktree. Worktrees may be GC'd before the
-new session starts.
-
-## KISS/DRY note
-
-`scripts/handoff/__main__.py` reads `.build-loop/` using only `json`, `pathlib`,
-and `subprocess` from the standard library — no new dependencies. It does NOT
-re-implement state parsing; it reads `state.json` directly at the same paths the
-orchestrator already writes. Tests: `scripts/handoff/test_handoff.py`.
-
-## Host-agnostic design
-
-The skill provides **structured data + instructions**. The host coding agent's LLM
-interprets and acts on the handoff doc. No vendor-specific API calls. The `--launch`
-CLI path uses the host's own CLI, isolated in `commands/compose-handoff.md`'s conditional
-block — the skill logic is identical across Claude Code, Codex, and future hosts.
+The composer is independent of the host. It uses only Python's standard library. The host handles the transition after verification. Test composition with `python3 -m pytest scripts/handoff/test_handoff.py`.

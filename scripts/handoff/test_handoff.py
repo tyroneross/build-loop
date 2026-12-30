@@ -460,3 +460,42 @@ class TestStaleIntent:
         assert "Build something great." in result["document"]
         assert "intent.md" in result["sources"]
         assert result["errors"] == []
+
+
+def test_session_continuity(fake_bl, monkeypatch):
+    monkeypatch.setenv("CODEX_THREAD_ID", "mine")
+    path = fake_bl / ".bookmark/sessions/mine/continuity.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("private project intent")
+    result = compose(fake_bl)
+    assert str(path) in result["document"]
+    assert result["continuity"]["sha256"] in result["document"]
+    assert "private project intent" not in result["document"]
+    monkeypatch.setenv("CODEX_THREAD_ID", "other")
+    assert "Incomplete handoff" in compose(fake_bl)["document"]
+    assert compose(fake_bl, continuity=path)["continuity"] == result["continuity"]
+    path.write_text("STALE — DO NOT INHERIT")
+    assert compose(fake_bl, continuity=path)["continuity"] is None
+
+
+def test_missing_companion_stops_transfer(fake_bl):
+    out = fake_bl / "transfer.md"
+    r = subprocess.run([sys.executable, str(Path(__file__).parent), "--workdir", str(fake_bl),
+                        "--output", str(out), "--continuity", str(fake_bl / "absent.md")])
+    assert r.returncode == 2 and not out.exists()
+
+
+def test_output_needs_continuity_and_rejects_bad_seal(fake_bl, monkeypatch):
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.delenv("CLAUDE_SESSION_ID", raising=False)
+    out = fake_bl / "transfer.md"
+    args = [sys.executable, str(Path(__file__).parent), "--workdir", str(fake_bl), "--output", str(out)]
+    assert subprocess.run(args).returncode == 2 and not out.exists()
+    sealed = fake_bl / "sealed" / ("0" * 64 + ".md")
+    sealed.parent.mkdir()
+    sealed.write_text("changed")
+    assert compose(fake_bl, continuity=sealed)["continuity"] is None
+    draft = fake_bl / "continuity.md"
+    draft.write_text("Private rationale")
+    assert subprocess.run(args + ["--continuity", str(draft)]).returncode == 0
+    assert str(draft) in out.read_text()
